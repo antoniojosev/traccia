@@ -6,7 +6,7 @@
     <h1>Proyectos</h1>
     <a href="/admin/projects/new" class="button">+ Nuevo proyecto</a>
   </div>
-  <table>
+  <div class="scroll"><table>
     <thead>
       <tr><th scope="col">Nombre</th><th scope="col">Dominio</th><th scope="col">Project ID</th><th scope="col">Creado</th><th scope="col"><span class="visually-hidden">Acciones</span></th></tr>
     </thead>
@@ -30,7 +30,7 @@
       <tr><td colspan="5" class="muted">Todavía no hay proyectos. Creá el primero con «+ Nuevo proyecto».</td></tr>
       {{end}}
     </tbody>
-  </table>
+  </table></div>
 </main>
 {{template "footer" .}}
 {{end}}
@@ -39,7 +39,7 @@
 {{template "header" .}}
 {{template "nav" .}}
 <main class="narrow">
-  <a href="/admin" class="link-button">← Volver a proyectos</a>
+  <a href="/admin/projects" class="link-button">← Volver a proyectos</a>
   <h1>Eliminar «{{.Name}}»</h1>
   <p class="warning">Esto borra el proyecto y TODOS sus eventos y visitantes de forma permanente. No hay vuelta atrás.</p>
   <form method="post" action="/admin/projects/{{.ID}}/delete">

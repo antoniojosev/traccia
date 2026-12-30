@@ -32,6 +32,14 @@ func (d *EventRepositoryDecorator) Stats(ctx context.Context, filter domain.Stat
 	return d.inner.Stats(ctx, filter)
 }
 
+func (d *EventRepositoryDecorator) Totals(ctx context.Context, filter domain.StatsFilter) (domain.Totals, error) {
+	return d.inner.Totals(ctx, filter)
+}
+
+func (d *EventRepositoryDecorator) Overview(ctx context.Context, filter domain.StatsFilter) ([]domain.SiteSummary, error) {
+	return d.inner.Overview(ctx, filter)
+}
+
 func (d *EventRepositoryDecorator) RecentByName(ctx context.Context, filter domain.StatsFilter, eventType domain.EventType, name string, limit int) ([]domain.EventDetail, error) {
 	return d.inner.RecentByName(ctx, filter, eventType, name, limit)
 }

@@ -42,8 +42,9 @@ func jsValueToEvent(base domain.Event, val goja.Value) (event domain.Event, keep
 	if v, ok := exported["path"].(string); ok {
 		updated.Path = v
 	}
-	if v, ok := exported["referrer"].(string); ok {
+	if v, ok := exported["referrer"].(string); ok && v != base.Referrer {
 		updated.Referrer = v
+		updated.ReferrerHost = domain.NormalizeHost(v)
 	}
 	if v, ok := exported["metadata"].(map[string]interface{}); ok {
 		updated.Metadata = v

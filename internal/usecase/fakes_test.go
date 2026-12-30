@@ -2,9 +2,9 @@ package usecase_test
 
 import (
 	"context"
-	"errors"
 
 	"github.com/antoniojosev/traccia/internal/domain"
+	"github.com/antoniojosev/traccia/internal/usecase"
 )
 
 type fakeEventRepo struct {
@@ -60,7 +60,7 @@ func (f *fakeProjectRepo) Create(_ context.Context, project domain.Project) erro
 func (f *fakeProjectRepo) FindByID(_ context.Context, id string) (domain.Project, error) {
 	p, ok := f.byID[id]
 	if !ok {
-		return domain.Project{}, errors.New("not found")
+		return domain.Project{}, domain.ErrProjectNotFound
 	}
 	return p, nil
 }
@@ -68,7 +68,7 @@ func (f *fakeProjectRepo) FindByID(_ context.Context, id string) (domain.Project
 func (f *fakeProjectRepo) FindByAPIKeyHash(_ context.Context, hash string) (domain.Project, error) {
 	p, ok := f.byHash[hash]
 	if !ok {
-		return domain.Project{}, errors.New("not found")
+		return domain.Project{}, domain.ErrProjectNotFound
 	}
 	return p, nil
 }
@@ -98,7 +98,7 @@ func (f *fakeProjectRepo) Delete(_ context.Context, id string) error {
 func (f *fakeProjectRepo) Update(_ context.Context, project domain.Project) error {
 	existing, ok := f.byID[project.ID]
 	if !ok {
-		return errors.New("not found")
+		return domain.ErrProjectNotFound
 	}
 	delete(f.byHash, existing.APIKeyHash)
 	f.byID[project.ID] = project
@@ -123,4 +123,24 @@ type fakeVisitorRepo struct {
 func (f *fakeVisitorRepo) Upsert(_ context.Context, visitor domain.Visitor) error {
 	f.upserted = append(f.upserted, visitor)
 	return nil
+}
+
+const (
+	testProjectID = "11111111-1111-4111-8111-111111111111"
+	testVisitorID = "22222222-2222-4222-8222-222222222222"
+)
+
+// testGate knows a single project, living at example.com.
+func testGate() *usecase.ProjectGate {
+	projects := newFakeProjectRepo()
+	_ = projects.Create(context.Background(), domain.Project{ID: testProjectID, Domain: "example.com"})
+	return usecase.NewProjectGate(projects)
+}
+
+func (f *fakeEventRepo) Totals(context.Context, domain.StatsFilter) (domain.Totals, error) {
+	return domain.Totals{TotalEvents: int64(len(f.saved))}, nil
+}
+
+func (f *fakeEventRepo) Overview(context.Context, domain.StatsFilter) ([]domain.SiteSummary, error) {
+	return nil, nil
 }

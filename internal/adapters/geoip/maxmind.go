@@ -2,6 +2,7 @@ package geoip
 
 import (
 	"net"
+	"strings"
 
 	"github.com/antoniojosev/traccia/internal/domain"
 	"github.com/oschwald/geoip2-golang"
@@ -26,6 +27,16 @@ func NewMaxMindResolver(dbPath string) (*MaxMindResolver, error) {
 
 func (r *MaxMindResolver) Close() error {
 	return r.reader.Close()
+}
+
+// Attribution returns the credit the database's license requires wherever
+// its results are shown, or "" if it requires none. DB-IP Lite is a free
+// alternative to GeoLite2 that needs no account, under CC BY 4.0.
+func (r *MaxMindResolver) Attribution() string {
+	if strings.HasPrefix(r.reader.Metadata().DatabaseType, "DBIP-") {
+		return `<a href="https://db-ip.com">IP Geolocation by DB-IP</a>`
+	}
+	return ""
 }
 
 // Resolve never errors outward — a bad/unparseable IP or a lookup miss

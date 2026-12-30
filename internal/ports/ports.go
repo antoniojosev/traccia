@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/antoniojosev/traccia/internal/domain"
 )
@@ -11,6 +12,10 @@ import (
 type EventRepository interface {
 	Save(ctx context.Context, event domain.Event) error
 	Stats(ctx context.Context, filter domain.StatsFilter) (domain.Stats, error)
+	// Totals is the headline part of Stats alone, for comparing windows.
+	Totals(ctx context.Context, filter domain.StatsFilter) (domain.Totals, error)
+	// Overview summarizes every project; the filter's ProjectID is ignored.
+	Overview(ctx context.Context, filter domain.StatsFilter) ([]domain.SiteSummary, error)
 	// RecentByName drills into a single custom/error event name — e.g. the
 	// dashboard's "calculator_used" panel showing the last N occurrences
 	// with their full metadata, which a grouped aggregate can't express.
@@ -51,6 +56,12 @@ type UserAgentParser interface {
 	Parse(userAgent string) domain.DeviceInfo
 }
 
+// BotDetector recognizes automated traffic by its address, for bots whose
+// user agent looks like a person's browser.
+type BotDetector interface {
+	IsBot(ip string) bool
+}
+
 // GeoResolver turns an IP into coarse geo info. The default adapter is a
 // no-op; plug in a MaxMind/IP2Location adapter to enable it.
 type GeoResolver interface {
@@ -82,4 +93,22 @@ type AdminUserRepository interface {
 type PasswordHasher interface {
 	Hash(plain string) (string, error)
 	Verify(hash, plain string) bool
+}
+
+// EventMaintenance is what periodic jobs need from the event store.
+type EventMaintenance interface {
+	NewErrors(ctx context.Context, since, until time.Time) ([]domain.SiteError, error)
+	DeleteBefore(ctx context.Context, cutoff time.Time) (int64, error)
+}
+
+// NotificationLog makes sure each periodic job runs once. Claim reports
+// whether the caller is the first to ask for key.
+type NotificationLog interface {
+	Claim(ctx context.Context, key string) (bool, error)
+	Release(ctx context.Context, key string) error
+}
+
+// Notifier delivers a short plain-text message to whoever runs Traccia.
+type Notifier interface {
+	Notify(ctx context.Context, text string) error
 }

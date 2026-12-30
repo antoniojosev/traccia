@@ -10,7 +10,7 @@ import (
 )
 
 func TestTrackEvent_RequiresProjectAndVisitor(t *testing.T) {
-	uc := usecase.NewTrackEvent(&fakeEventRepo{}, fakeUAParser{}, fakeGeoResolver{})
+	uc := usecase.NewTrackEvent(&fakeEventRepo{}, fakeUAParser{}, fakeGeoResolver{}, testGate())
 
 	err := uc.Execute(context.Background(), usecase.TrackEventInput{})
 
@@ -20,11 +20,11 @@ func TestTrackEvent_RequiresProjectAndVisitor(t *testing.T) {
 }
 
 func TestTrackEvent_CustomTypeRequiresName(t *testing.T) {
-	uc := usecase.NewTrackEvent(&fakeEventRepo{}, fakeUAParser{}, fakeGeoResolver{})
+	uc := usecase.NewTrackEvent(&fakeEventRepo{}, fakeUAParser{}, fakeGeoResolver{}, testGate())
 
 	err := uc.Execute(context.Background(), usecase.TrackEventInput{
-		ProjectID: "p1",
-		VisitorID: "v1",
+		ProjectID: testProjectID,
+		VisitorID: testVisitorID,
 		Type:      domain.EventTypeCustom,
 	})
 
@@ -35,11 +35,11 @@ func TestTrackEvent_CustomTypeRequiresName(t *testing.T) {
 
 func TestTrackEvent_DefaultsToPageviewAndAnonymizesIP(t *testing.T) {
 	repo := &fakeEventRepo{}
-	uc := usecase.NewTrackEvent(repo, fakeUAParser{}, fakeGeoResolver{})
+	uc := usecase.NewTrackEvent(repo, fakeUAParser{}, fakeGeoResolver{}, testGate())
 
 	err := uc.Execute(context.Background(), usecase.TrackEventInput{
-		ProjectID: "p1",
-		VisitorID: "v1",
+		ProjectID: testProjectID,
+		VisitorID: testVisitorID,
 		Path:      "/calculator",
 		IP:        "203.0.113.42",
 	})

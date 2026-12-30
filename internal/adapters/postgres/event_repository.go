@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/antoniojosev/traccia/internal/domain"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,12 +35,14 @@ func (r *EventRepository) Save(ctx context.Context, event domain.Event) error {
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO events (
 			project_id, visitor_id, event_type, event_name, path, referrer,
-			ip_anonymized, country, city, device_type, browser, os, metadata, created_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+			ip_anonymized, country, city, device_type, browser, os, metadata, created_at,
+			referrer_host, utm_source, utm_medium, utm_campaign
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 	`,
 		event.ProjectID, event.VisitorID, string(event.Type), event.Name, event.Path, event.Referrer,
 		ip, event.Geo.Country, event.Geo.City, event.Device.DeviceType, event.Device.Browser, event.Device.OS,
 		metadataJSON, event.CreatedAt,
+		event.ReferrerHost, event.Campaign.Source, event.Campaign.Medium, event.Campaign.Name,
 	)
 	return err
 }
@@ -66,20 +69,20 @@ func (r *EventRepository) Stats(ctx context.Context, filter domain.StatsFilter) 
 	exclude := filterClause(filter)
 
 	var stats domain.Stats
-	err := r.pool.QueryRow(ctx, `
-		SELECT COUNT(*), COUNT(DISTINCT visitor_id)
-		FROM events e
-		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 `+exclude,
-		filter.ProjectID, filter.Since, filter.Until,
-	).Scan(&stats.TotalEvents, &stats.UniqueVisitors)
-	if err != nil {
+	var err error
+	if stats.Totals, err = r.Totals(ctx, filter); err != nil {
 		return domain.Stats{}, err
 	}
-
 	if stats.TopPaths, err = r.topPaths(ctx, filter, exclude); err != nil {
 		return domain.Stats{}, err
 	}
 	if stats.TopReferrers, err = r.topReferrers(ctx, filter, exclude); err != nil {
+		return domain.Stats{}, err
+	}
+	if stats.Campaigns, err = r.campaigns(ctx, filter, exclude); err != nil {
+		return domain.Stats{}, err
+	}
+	if stats.Countries, err = r.groupBy(ctx, filter, exclude, "country", "e.country <> ''"); err != nil {
 		return domain.Stats{}, err
 	}
 	if stats.VisitsOverTime, err = r.visitsOverTime(ctx, filter, exclude); err != nil {
@@ -103,7 +106,93 @@ func (r *EventRepository) Stats(ctx context.Context, filter domain.StatsFilter) 
 	return stats, nil
 }
 
-// groupBy runs the "group events by <column>, count, top 10" shape shared
+// Totals computes sessions on the fly: an event opens a new one when its
+// visitor had been quiet for 30 minutes.
+func (r *EventRepository) Totals(ctx context.Context, filter domain.StatsFilter) (domain.Totals, error) {
+	var t domain.Totals
+	var bounces int64
+	err := r.pool.QueryRow(ctx, `
+		WITH ev AS (
+			SELECT e.id, e.visitor_id, e.event_type, e.created_at,
+				lag(e.created_at) OVER (PARTITION BY e.visitor_id ORDER BY e.created_at, e.id) AS previous
+			FROM events e
+			WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 `+filterClause(filter)+`
+		), numbered AS (
+			SELECT visitor_id, event_type,
+				count(*) FILTER (WHERE previous IS NULL OR created_at - previous > interval '30 minutes')
+					OVER (PARTITION BY visitor_id ORDER BY created_at, id) AS session
+			FROM ev
+		), sessions AS (
+			SELECT count(*) FILTER (WHERE event_type = 'pageview') AS views,
+				count(*) FILTER (WHERE event_type = 'custom') AS actions
+			FROM numbered
+			GROUP BY visitor_id, session
+		)
+		SELECT
+			(SELECT count(*) FROM ev),
+			(SELECT count(*) FROM ev WHERE event_type = 'pageview'),
+			(SELECT count(DISTINCT visitor_id) FROM ev),
+			(SELECT count(*) FROM sessions),
+			(SELECT count(*) FROM sessions WHERE views <= 1 AND actions = 0)
+	`, filter.ProjectID, filter.Since, filter.Until,
+	).Scan(&t.TotalEvents, &t.Pageviews, &t.UniqueVisitors, &t.Sessions, &bounces)
+	if err != nil {
+		return domain.Totals{}, err
+	}
+	if t.Sessions > 0 {
+		t.BounceRate = float64(bounces) / float64(t.Sessions)
+	}
+	return t, nil
+}
+
+// Overview reads both the window and the one before it in a single pass.
+func (r *EventRepository) Overview(ctx context.Context, f domain.StatsFilter) ([]domain.SiteSummary, error) {
+	previous := f.Previous()
+	rows, err := r.pool.Query(ctx, `
+		SELECT p.id, p.name, p.domain,
+			count(DISTINCT e.visitor_id) FILTER (WHERE e.device_type <> 'bot' AND e.created_at >= $3 AND e.created_at < $4) AS visitors,
+			count(DISTINCT e.visitor_id) FILTER (WHERE e.device_type <> 'bot' AND e.created_at < $2),
+			count(*) FILTER (WHERE e.device_type <> 'bot' AND e.event_type = 'pageview' AND e.created_at >= $3 AND e.created_at < $4),
+			count(*) FILTER (WHERE e.device_type <> 'bot' AND e.event_type = 'error' AND e.created_at >= $3 AND e.created_at < $4),
+			count(*) FILTER (WHERE e.device_type = 'bot' AND e.event_type = 'pageview' AND e.created_at >= $3 AND e.created_at < $4),
+			(SELECT max(l.created_at) FROM events l
+				WHERE l.project_id = p.id AND l.device_type <> 'bot' AND l.event_type = 'pageview')
+		FROM projects p
+		LEFT JOIN events e ON e.project_id = p.id AND e.created_at >= $1 AND e.created_at < $4
+		GROUP BY p.id
+		ORDER BY visitors DESC, p.name
+	`, previous.Since, previous.Until, f.Since, f.Until)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (s domain.SiteSummary, err error) {
+		err = row.Scan(&s.ProjectID, &s.Name, &s.Domain, &s.Visitors, &s.PreviousVisitors, &s.Pageviews, &s.Errors, &s.Bots, &s.LastVisit)
+		return s, err
+	})
+}
+
+// campaigns counts visitors rather than events: a tag belongs to the
+// arrival, however many pages follow it.
+func (r *EventRepository) campaigns(ctx context.Context, f domain.StatsFilter, exclude string) ([]domain.CampaignCount, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT utm_source, utm_medium, utm_campaign, COUNT(DISTINCT visitor_id) AS c
+		FROM events e
+		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3
+			AND (e.utm_source <> '' OR e.utm_campaign <> '') `+exclude+`
+		GROUP BY 1, 2, 3
+		ORDER BY c DESC, 1, 3
+		LIMIT 10
+	`, f.ProjectID, f.Since, f.Until)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (c domain.CampaignCount, err error) {
+		err = row.Scan(&c.Source, &c.Medium, &c.Campaign, &c.Count)
+		return c, err
+	})
+}
+
+// groupBy runs the "group pageviews by <column>, count, top 10" shape shared
 // by the device/browser/OS breakdowns, which differ only in which column
 // and non-empty predicate they use. column and nonEmptyPredicate are always
 // fixed string literals supplied by this package, never user input, so
@@ -112,7 +201,7 @@ func (r *EventRepository) groupBy(ctx context.Context, f domain.StatsFilter, exc
 	query := `
 		SELECT ` + column + `, COUNT(*) AS c
 		FROM events e
-		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND ` + nonEmptyPredicate + exclude + `
+		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND e.event_type = 'pageview' AND ` + nonEmptyPredicate + exclude + `
 		GROUP BY ` + column + `
 		ORDER BY c DESC
 		LIMIT 10
@@ -171,7 +260,7 @@ func (r *EventRepository) RecentByName(ctx context.Context, filter domain.StatsF
 		SELECT visitor_id, metadata, created_at
 		FROM events e
 		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3
-			AND e.event_type = $4 AND e.event_name = $5
+			AND e.event_type = $4 AND e.event_name = $5 `+filterClause(filter)+`
 		ORDER BY e.created_at DESC
 		LIMIT $6
 	`, filter.ProjectID, filter.Since, filter.Until, string(eventType), name, limit)
@@ -234,7 +323,7 @@ func (r *EventRepository) topPaths(ctx context.Context, f domain.StatsFilter, ex
 	rows, err := r.pool.Query(ctx, `
 		SELECT path, COUNT(*) AS c
 		FROM events e
-		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND e.path <> '' `+exclude+`
+		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND e.path <> '' AND e.event_type = 'pageview' `+exclude+`
 		GROUP BY path
 		ORDER BY c DESC
 		LIMIT 10
@@ -257,10 +346,10 @@ func (r *EventRepository) topPaths(ctx context.Context, f domain.StatsFilter, ex
 
 func (r *EventRepository) topReferrers(ctx context.Context, f domain.StatsFilter, exclude string) ([]domain.ReferrerCount, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT referrer, COUNT(*) AS c
+		SELECT referrer_host, COUNT(DISTINCT visitor_id) AS c
 		FROM events e
-		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND e.referrer <> '' `+exclude+`
-		GROUP BY referrer
+		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND e.referrer_host <> '' `+exclude+`
+		GROUP BY referrer_host
 		ORDER BY c DESC
 		LIMIT 10
 	`, f.ProjectID, f.Since, f.Until)
@@ -280,26 +369,39 @@ func (r *EventRepository) topReferrers(ctx context.Context, f domain.StatsFilter
 	return out, rows.Err()
 }
 
+// visitsOverTime returns one point per day (or hour) of the window in the
+// filter's time zone, including the ones nobody visited.
 func (r *EventRepository) visitsOverTime(ctx context.Context, f domain.StatsFilter, exclude string) ([]domain.TimeseriesPoint, error) {
+	unit := "day"
+	if f.Hourly {
+		unit = "hour"
+	}
+	timeZone := f.TimeZone
+	if timeZone == "" {
+		timeZone = "UTC"
+	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT date_trunc('day', e.created_at) AS bucket, COUNT(*) AS c
-		FROM events e
-		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 `+exclude+`
-		GROUP BY bucket
-		ORDER BY bucket ASC
-	`, f.ProjectID, f.Since, f.Until)
+		WITH counts AS (
+			SELECT date_trunc($4, e.created_at AT TIME ZONE $5) AS bucket, COUNT(*) AS c
+			FROM events e
+			WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3
+				AND e.event_type = 'pageview' `+exclude+`
+			GROUP BY 1
+		)
+		SELECT b.bucket AT TIME ZONE $5, COALESCE(counts.c, 0)
+		FROM generate_series(
+			date_trunc($4, $2::timestamptz AT TIME ZONE $5),
+			date_trunc($4, ($3::timestamptz - interval '1 microsecond') AT TIME ZONE $5),
+			('1 ' || $4)::interval
+		) AS b(bucket)
+		LEFT JOIN counts USING (bucket)
+		ORDER BY b.bucket
+	`, f.ProjectID, f.Since, f.Until, unit, timeZone)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var out []domain.TimeseriesPoint
-	for rows.Next() {
-		var tp domain.TimeseriesPoint
-		if err := rows.Scan(&tp.Bucket, &tp.Count); err != nil {
-			return nil, err
-		}
-		out = append(out, tp)
-	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (p domain.TimeseriesPoint, err error) {
+		err = row.Scan(&p.Bucket, &p.Count)
+		return p, err
+	})
 }

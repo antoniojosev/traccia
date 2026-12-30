@@ -11,7 +11,7 @@ import (
 func TestManager_RoundTrip(t *testing.T) {
 	m := session.New("test-secret", "traccia_session", "/dashboard")
 	rec := httptest.NewRecorder()
-	m.SetCookie(rec, "project-123")
+	m.SetCookie(rec, httptest.NewRequest(http.MethodGet, "/", nil), "project-123")
 
 	req := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
 	for _, c := range rec.Result().Cookies() {
@@ -39,7 +39,7 @@ func TestManager_RejectsMissingCookie(t *testing.T) {
 func TestManager_RejectsTamperedCookie(t *testing.T) {
 	m := session.New("test-secret", "traccia_session", "/dashboard")
 	rec := httptest.NewRecorder()
-	m.SetCookie(rec, "project-123")
+	m.SetCookie(rec, httptest.NewRequest(http.MethodGet, "/", nil), "project-123")
 
 	cookies := rec.Result().Cookies()
 	cookies[0].Value += "tampered"
@@ -57,7 +57,7 @@ func TestManager_RejectsTokenSignedWithDifferentSecret(t *testing.T) {
 	b := session.New("secret-b", "traccia_session", "/dashboard")
 
 	rec := httptest.NewRecorder()
-	a.SetCookie(rec, "project-123")
+	a.SetCookie(rec, httptest.NewRequest(http.MethodGet, "/", nil), "project-123")
 
 	req := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
 	for _, c := range rec.Result().Cookies() {
@@ -74,7 +74,7 @@ func TestManager_DifferentCookieNamesDoNotCollide(t *testing.T) {
 	adminSessions := session.New("shared-secret", "traccia_admin_session", "/admin")
 
 	rec := httptest.NewRecorder()
-	dashboardSessions.SetCookie(rec, "project-123")
+	dashboardSessions.SetCookie(rec, httptest.NewRequest(http.MethodGet, "/", nil), "project-123")
 
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	for _, c := range rec.Result().Cookies() {

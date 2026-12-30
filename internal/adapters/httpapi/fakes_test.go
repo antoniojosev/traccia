@@ -2,22 +2,26 @@ package httpapi_test
 
 import (
 	"context"
-	"errors"
 
 	"github.com/antoniojosev/traccia/internal/domain"
+	"github.com/antoniojosev/traccia/internal/usecase"
 )
 
 type fakeEventRepo struct {
-	saved []domain.Event
+	saveErr error
+	saved   []domain.Event
 }
 
 func (f *fakeEventRepo) Save(_ context.Context, event domain.Event) error {
+	if f.saveErr != nil {
+		return f.saveErr
+	}
 	f.saved = append(f.saved, event)
 	return nil
 }
 
 func (f *fakeEventRepo) Stats(_ context.Context, _ domain.StatsFilter) (domain.Stats, error) {
-	return domain.Stats{TotalEvents: int64(len(f.saved))}, nil
+	return domain.Stats{Totals: domain.Totals{TotalEvents: int64(len(f.saved))}}, nil
 }
 
 func (f *fakeEventRepo) RecentByName(_ context.Context, _ domain.StatsFilter, _ domain.EventType, _ string, _ int) ([]domain.EventDetail, error) {
@@ -79,7 +83,7 @@ func (f *fakeProjectRepo) Delete(_ context.Context, id string) error {
 func (f *fakeProjectRepo) Update(_ context.Context, project domain.Project) error {
 	existing, ok := f.byID[project.ID]
 	if !ok {
-		return errors.New("not found")
+		return domain.ErrProjectNotFound
 	}
 	delete(f.byHash, existing.APIKeyHash)
 	f.byID[project.ID] = project
@@ -90,7 +94,7 @@ func (f *fakeProjectRepo) Update(_ context.Context, project domain.Project) erro
 func (f *fakeProjectRepo) FindByID(_ context.Context, id string) (domain.Project, error) {
 	p, ok := f.byID[id]
 	if !ok {
-		return domain.Project{}, errors.New("not found")
+		return domain.Project{}, domain.ErrProjectNotFound
 	}
 	return p, nil
 }
@@ -98,7 +102,7 @@ func (f *fakeProjectRepo) FindByID(_ context.Context, id string) (domain.Project
 func (f *fakeProjectRepo) FindByAPIKeyHash(_ context.Context, hash string) (domain.Project, error) {
 	p, ok := f.byHash[hash]
 	if !ok {
-		return domain.Project{}, errors.New("not found")
+		return domain.Project{}, domain.ErrProjectNotFound
 	}
 	return p, nil
 }
@@ -123,4 +127,24 @@ type fakeGeoResolver struct{}
 
 func (fakeGeoResolver) Resolve(_ string) domain.GeoInfo {
 	return domain.GeoInfo{}
+}
+
+const (
+	testProjectID = "11111111-1111-4111-8111-111111111111"
+	testVisitorID = "22222222-2222-4222-8222-222222222222"
+)
+
+// testGate knows a single project, living at example.com.
+func testGate() *usecase.ProjectGate {
+	projects := newFakeProjectRepo()
+	_ = projects.Create(context.Background(), domain.Project{ID: testProjectID, Domain: "example.com"})
+	return usecase.NewProjectGate(projects)
+}
+
+func (f *fakeEventRepo) Totals(context.Context, domain.StatsFilter) (domain.Totals, error) {
+	return domain.Totals{TotalEvents: int64(len(f.saved))}, nil
+}
+
+func (f *fakeEventRepo) Overview(context.Context, domain.StatsFilter) ([]domain.SiteSummary, error) {
+	return nil, nil
 }

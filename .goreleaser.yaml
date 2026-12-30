@@ -29,14 +29,12 @@ archives:
     formats:
       - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    # The binary doesn't run migrations itself (Postgres applies them on
-    # first boot via docker-entrypoint-initdb.d), so ship the SQL next to
-    # it for anyone running the bare binary against their own database.
+    # The binary applies these itself; they ship for reference.
     files:
       - LICENSE
       - README.md
       - .env.example
-      - migrations/*
+      - migrations/*.sql
       - docs/plugins.md
       - plugins-examples/*
 

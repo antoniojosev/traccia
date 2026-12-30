@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	traccia "github.com/antoniojosev/traccia"
@@ -17,6 +18,8 @@ type Deps struct {
 	IdentifyVisitor *usecase.IdentifyVisitor
 	GetStats        *usecase.GetStats
 	RateLimiter     *ratelimit.Limiter
+	// TimeZone is the IANA name stats are split into days by.
+	TimeZone string
 	// Ping reports whether the database is actually reachable. /healthz
 	// calls it directly rather than through a usecase — this is an
 	// operational check, not a business rule, and pgxpool connects lazily
@@ -29,7 +32,7 @@ func NewRouter(deps Deps) http.Handler {
 
 	mux.HandleFunc("POST /api/v1/track", withCORS(withRateLimit(deps.RateLimiter, HandleTrack(deps.TrackEvent))))
 	mux.HandleFunc("POST /api/v1/identify", withCORS(withRateLimit(deps.RateLimiter, HandleIdentify(deps.IdentifyVisitor))))
-	mux.HandleFunc("GET /api/v1/stats", withCORS(withRateLimit(deps.RateLimiter, HandleStats(deps.Auth, deps.GetStats))))
+	mux.HandleFunc("GET /api/v1/stats", withCORS(withRateLimit(deps.RateLimiter, HandleStats(deps.Auth, deps.GetStats, deps.TimeZone))))
 	mux.HandleFunc("POST /api/v1/projects", HandleCreateProject(deps.AdminToken, deps.CreateProject))
 
 	// Go's net/http.ServeMux 405s an OPTIONS request against a pattern
@@ -43,7 +46,8 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if deps.Ping != nil {
 			if err := deps.Ping(r.Context()); err != nil {
-				http.Error(w, "database unreachable: "+err.Error(), http.StatusServiceUnavailable)
+				slog.Error("healthz: database unreachable", "error", err)
+				http.Error(w, "database unreachable", http.StatusServiceUnavailable)
 				return
 			}
 		}
@@ -79,6 +83,9 @@ func withCORS(next http.HandlerFunc) http.HandlerFunc {
 
 func corsPreflight(w http.ResponseWriter, r *http.Request) {
 	setCORSHeaders(w)
+	// Sites that vendored an older SDK still send JSON and preflight; let the
+	// browser reuse the answer instead of asking before every event.
+	w.Header().Set("Access-Control-Max-Age", "86400")
 	w.WriteHeader(http.StatusNoContent)
 }
 

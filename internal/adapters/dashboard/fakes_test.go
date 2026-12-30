@@ -3,6 +3,7 @@ package dashboard_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/antoniojosev/traccia/internal/domain"
@@ -21,7 +22,7 @@ func (f *fakeEventRepo) Save(_ context.Context, event domain.Event) error {
 
 func (f *fakeEventRepo) Stats(_ context.Context, _ domain.StatsFilter) (domain.Stats, error) {
 	return domain.Stats{
-		TotalEvents:    int64(len(f.saved)),
+		Totals:         domain.Totals{TotalEvents: int64(len(f.saved))},
 		VisitsOverTime: []domain.TimeseriesPoint{{Bucket: time.Now(), Count: int64(len(f.saved))}},
 	}, nil
 }
@@ -76,7 +77,7 @@ func (f *fakeProjectRepo) Delete(_ context.Context, id string) error {
 func (f *fakeProjectRepo) Update(_ context.Context, project domain.Project) error {
 	existing, ok := f.byID[project.ID]
 	if !ok {
-		return errors.New("not found")
+		return domain.ErrProjectNotFound
 	}
 	delete(f.byHash, existing.APIKeyHash)
 	f.byID[project.ID] = project
@@ -87,7 +88,7 @@ func (f *fakeProjectRepo) Update(_ context.Context, project domain.Project) erro
 func (f *fakeProjectRepo) FindByID(_ context.Context, id string) (domain.Project, error) {
 	p, ok := f.byID[id]
 	if !ok {
-		return domain.Project{}, errors.New("not found")
+		return domain.Project{}, domain.ErrProjectNotFound
 	}
 	return p, nil
 }
@@ -95,7 +96,7 @@ func (f *fakeProjectRepo) FindByID(_ context.Context, id string) (domain.Project
 func (f *fakeProjectRepo) FindByAPIKeyHash(_ context.Context, hash string) (domain.Project, error) {
 	p, ok := f.byHash[hash]
 	if !ok {
-		return domain.Project{}, errors.New("not found")
+		return domain.Project{}, domain.ErrProjectNotFound
 	}
 	return p, nil
 }
@@ -108,4 +109,30 @@ func (fakeKeyHasher) Generate() (plainKey string, hash string, err error) {
 
 func (fakeKeyHasher) Hash(plainKey string) string {
 	return "hash-of-" + plainKey
+}
+
+// fakeAdminUsers holds the IDs of the accounts that exist.
+type fakeAdminUsers []string
+
+func (f fakeAdminUsers) FindByID(_ context.Context, id string) (domain.AdminUser, error) {
+	if slices.Contains(f, id) {
+		return domain.AdminUser{ID: id}, nil
+	}
+	return domain.AdminUser{}, errors.New("not found")
+}
+
+func (fakeAdminUsers) Create(context.Context, domain.AdminUser) error { return nil }
+func (fakeAdminUsers) FindByUsername(context.Context, string) (domain.AdminUser, error) {
+	return domain.AdminUser{}, errors.New("not found")
+}
+func (f fakeAdminUsers) Count(context.Context) (int, error)             { return len(f), nil }
+func (fakeAdminUsers) List(context.Context) ([]domain.AdminUser, error) { return nil, nil }
+func (fakeAdminUsers) Delete(context.Context, string) error             { return nil }
+
+func (f *fakeEventRepo) Totals(context.Context, domain.StatsFilter) (domain.Totals, error) {
+	return domain.Totals{TotalEvents: int64(len(f.saved))}, nil
+}
+
+func (f *fakeEventRepo) Overview(context.Context, domain.StatsFilter) ([]domain.SiteSummary, error) {
+	return nil, nil
 }

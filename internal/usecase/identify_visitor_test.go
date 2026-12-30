@@ -9,7 +9,7 @@ import (
 )
 
 func TestIdentifyVisitor_RequiresProjectAndVisitor(t *testing.T) {
-	uc := usecase.NewIdentifyVisitor(&fakeVisitorRepo{})
+	uc := usecase.NewIdentifyVisitor(&fakeVisitorRepo{}, testGate())
 
 	err := uc.Execute(context.Background(), usecase.IdentifyVisitorInput{})
 
@@ -20,11 +20,11 @@ func TestIdentifyVisitor_RequiresProjectAndVisitor(t *testing.T) {
 
 func TestIdentifyVisitor_UpsertsWithNameAndProperties(t *testing.T) {
 	repo := &fakeVisitorRepo{}
-	uc := usecase.NewIdentifyVisitor(repo)
+	uc := usecase.NewIdentifyVisitor(repo, testGate())
 
 	err := uc.Execute(context.Background(), usecase.IdentifyVisitorInput{
-		ProjectID:  "p1",
-		VisitorID:  "v1",
+		ProjectID:  testProjectID,
+		VisitorID:  testVisitorID,
 		Name:       "Antonio (yo mismo)",
 		Properties: map[string]any{"plan": "pro"},
 	})

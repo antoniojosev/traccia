@@ -22,6 +22,7 @@ type GetStatsInput struct {
 	Until        time.Time
 	ExcludeNamed bool
 	IncludeBots  bool
+	TimeZone     string
 }
 
 func (uc *GetStats) Execute(ctx context.Context, in GetStatsInput) (domain.Stats, error) {
@@ -31,11 +32,19 @@ func (uc *GetStats) Execute(ctx context.Context, in GetStatsInput) (domain.Stats
 	if in.Since.IsZero() {
 		in.Since = in.Until.AddDate(0, 0, -7)
 	}
-	return uc.Events.Stats(ctx, domain.StatsFilter{
+	filter := domain.StatsFilter{
 		ProjectID:    in.ProjectID,
 		Since:        in.Since,
 		Until:        in.Until,
 		ExcludeNamed: in.ExcludeNamed,
 		IncludeBots:  in.IncludeBots,
-	})
+		TimeZone:     in.TimeZone,
+		Hourly:       in.Until.Sub(in.Since) <= 24*time.Hour,
+	}
+	stats, err := uc.Events.Stats(ctx, filter)
+	if err != nil {
+		return domain.Stats{}, err
+	}
+	stats.Previous, err = uc.Events.Totals(ctx, filter.Previous())
+	return stats, err
 }

@@ -23,6 +23,10 @@ type GetEventSamplesInput struct {
 	Since     time.Time
 	Until     time.Time
 	Limit     int
+	// Same meaning as in GetStatsInput, so a drill-down lists exactly the
+	// events its count was made of.
+	ExcludeNamed bool
+	IncludeBots  bool
 }
 
 func (uc *GetEventSamples) Execute(ctx context.Context, in GetEventSamplesInput) ([]domain.EventDetail, error) {
@@ -36,8 +40,10 @@ func (uc *GetEventSamples) Execute(ctx context.Context, in GetEventSamplesInput)
 		in.Limit = 50
 	}
 	return uc.Events.RecentByName(ctx, domain.StatsFilter{
-		ProjectID: in.ProjectID,
-		Since:     in.Since,
-		Until:     in.Until,
+		ProjectID:    in.ProjectID,
+		Since:        in.Since,
+		Until:        in.Until,
+		ExcludeNamed: in.ExcludeNamed,
+		IncludeBots:  in.IncludeBots,
 	}, in.Type, in.Name, in.Limit)
 }

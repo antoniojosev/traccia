@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"github.com/antoniojosev/traccia/internal/adapters/ratelimit"
 	"github.com/antoniojosev/traccia/internal/adapters/session"
 	"github.com/antoniojosev/traccia/internal/domain"
@@ -41,6 +43,33 @@ type Deps struct {
 	AdminSessions *session.Manager
 	ListProjects  *usecase.ListProjects
 	GetProject    *usecase.GetProject
+	// GetAdminUser confirms the admin session's account still exists, so
+	// removing an admin also revokes the switcher.
+	GetAdminUser *usecase.GetAdminUser
+	// Location decides where days start and how times are shown. Nil means UTC.
+	Location *time.Location
+	// GeoAttribution credits the GeoIP database when its license asks for it.
+	GeoAttribution template.HTML
+}
+
+func (d Deps) location() *time.Location {
+	if d.Location == nil {
+		return time.UTC
+	}
+	return d.Location
+}
+
+// isAdmin reports whether the request carries a session of a live admin account.
+func isAdmin(r *http.Request, deps Deps) bool {
+	if deps.AdminSessions == nil || deps.GetAdminUser == nil {
+		return false
+	}
+	subject, err := deps.AdminSessions.SubjectFromRequest(r)
+	if err != nil {
+		return false
+	}
+	_, err = deps.GetAdminUser.Execute(r.Context(), subject)
+	return err == nil
 }
 
 // PanelView is a plugin-declared panel spec. EventName/GroupBy come
@@ -65,7 +94,7 @@ func NewHandler(deps Deps) http.Handler {
 	mux.HandleFunc("POST /dashboard/login", withLoginRateLimit(deps.LoginLimiter, handleLoginSubmit(deps, tmpl)))
 	mux.HandleFunc("POST /dashboard/logout", handleLogout(deps))
 	mux.HandleFunc("GET /dashboard", requireSession(deps, handleOverview(deps, tmpl)))
-	mux.HandleFunc("GET /dashboard/events/{type}/{name}", requireSession(deps, handleEventDrilldown(deps, tmpl)))
+	mux.HandleFunc("GET /dashboard/events", requireSession(deps, handleEventDrilldown(deps, tmpl)))
 	// Deliberately not wrapped in requireSession: switching projects is an
 	// admin-session privilege, independent of which (if any) project's
 	// dashboard session the caller currently holds — see handleSwitchProject.
@@ -130,14 +159,14 @@ func handleLoginSubmit(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			return
 		}
 
-		deps.Sessions.SetCookie(w, project.ID)
+		deps.Sessions.SetCookie(w, r, project.ID)
 		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 	}
 }
 
 func handleLogout(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		deps.Sessions.ClearCookie(w)
+		deps.Sessions.ClearCookie(w, r)
 		http.Redirect(w, r, "/dashboard/login", http.StatusSeeOther)
 	}
 }
@@ -148,6 +177,13 @@ type projectOption struct {
 }
 
 type overviewView struct {
+	Tiles          []tile
+	TimeZone       string
+	GeoAttribution template.HTML
+	// Name and OptOutURL are empty when the project can't be looked up or
+	// has no domain.
+	Name             string
+	OptOutURL        string
 	RangeDays        int
 	ExcludeNamed     bool
 	IncludeBots      bool
@@ -168,8 +204,7 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 		excludeNamed := r.URL.Query().Get("exclude_named") == "true"
 		includeBots := r.URL.Query().Get("include_bots") == "true"
 
-		until := time.Now().UTC()
-		since := until.AddDate(0, 0, -rangeDays)
+		since, until := domain.LastDays(time.Now(), rangeDays, deps.location())
 
 		stats, err := deps.GetStats.Execute(r.Context(), usecase.GetStatsInput{
 			ProjectID:    projectID,
@@ -177,15 +212,16 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			Until:        until,
 			ExcludeNamed: excludeNamed,
 			IncludeBots:  includeBots,
+			TimeZone:     deps.location().String(),
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 
 		timeseriesJSON, err := json.Marshal(stats.VisitsOverTime)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 
@@ -197,6 +233,18 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			TimeseriesJSON:   string(timeseriesJSON),
 			Panels:           computePanelRows(r.Context(), deps, projectID, since, until),
 			CurrentProjectID: projectID,
+			Tiles:            overviewTiles(stats),
+			TimeZone:         deps.location().String(),
+			GeoAttribution:   deps.GeoAttribution,
+		}
+		if deps.GetProject != nil {
+			if project, err := deps.GetProject.Execute(r.Context(), projectID); err == nil {
+				view.Name = project.Name
+				first, _, _ := strings.Cut(project.Domain, ",")
+				if host := domain.NormalizeHost(first); host != "" {
+					view.OptOutURL = "https://" + host + "/?traccia=off"
+				}
+			}
 		}
 
 		templateName := "overview-page"
@@ -208,7 +256,7 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			view.Projects = switcherProjects(r, deps)
 		}
 		if err := tmpl.ExecuteTemplate(w, templateName, view); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 		}
 	}
 }
@@ -221,10 +269,7 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 // deployment using only this package without internal/adapters/admin) or
 // the caller isn't an admin.
 func switcherProjects(r *http.Request, deps Deps) []projectOption {
-	if deps.AdminSessions == nil || deps.ListProjects == nil {
-		return nil
-	}
-	if _, err := deps.AdminSessions.SubjectFromRequest(r); err != nil {
+	if deps.ListProjects == nil || !isAdmin(r, deps) {
 		return nil
 	}
 
@@ -252,7 +297,7 @@ func handleSwitchProject(deps Deps) http.HandlerFunc {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		if _, err := deps.AdminSessions.SubjectFromRequest(r); err != nil {
+		if !isAdmin(r, deps) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -267,7 +312,7 @@ func handleSwitchProject(deps Deps) http.HandlerFunc {
 			return
 		}
 
-		deps.Sessions.SetCookie(w, id)
+		deps.Sessions.SetCookie(w, r, id)
 		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 	}
 }
@@ -305,6 +350,8 @@ func computePanelRows(ctx context.Context, deps Deps, projectID string, since, u
 
 func parseRangeDays(r *http.Request) int {
 	switch r.URL.Query().Get("range") {
+	case "1":
+		return 1
 	case "30":
 		return 30
 	case "90":
@@ -329,8 +376,8 @@ type drilldownView struct {
 func handleEventDrilldown(deps Deps, tmpl *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		projectID := projectIDFromContext(r.Context())
-		typeParam := r.PathValue("type")
-		name := r.PathValue("name")
+		typeParam := r.URL.Query().Get("type")
+		name := r.URL.Query().Get("name")
 
 		var eventType domain.EventType
 		switch typeParam {
@@ -343,14 +390,19 @@ func handleEventDrilldown(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			return
 		}
 
+		since, until := domain.LastDays(time.Now(), parseRangeDays(r), deps.location())
 		samples, err := deps.GetSamples.Execute(r.Context(), usecase.GetEventSamplesInput{
-			ProjectID: projectID,
-			Type:      eventType,
-			Name:      name,
-			Limit:     50,
+			ProjectID:    projectID,
+			Type:         eventType,
+			Name:         name,
+			Since:        since,
+			Until:        until,
+			ExcludeNamed: r.URL.Query().Get("exclude_named") == "true",
+			IncludeBots:  r.URL.Query().Get("include_bots") == "true",
+			Limit:        50,
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 
@@ -358,11 +410,11 @@ func handleEventDrilldown(deps Deps, tmpl *template.Template) http.HandlerFunc {
 		for _, s := range samples {
 			metadataJSON, err := json.Marshal(s.Metadata)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				httperr.Internal(w, err)
 				return
 			}
 			views = append(views, eventSampleView{
-				CreatedAt:    s.CreatedAt.Format("2006-01-02 15:04:05"),
+				CreatedAt:    s.CreatedAt.In(deps.location()).Format("2006-01-02 15:04:05"),
 				VisitorID:    s.VisitorID,
 				MetadataJSON: string(metadataJSON),
 			})
@@ -370,7 +422,7 @@ func handleEventDrilldown(deps Deps, tmpl *template.Template) http.HandlerFunc {
 
 		view := drilldownView{Type: typeParam, Name: name, Samples: views}
 		if err := tmpl.ExecuteTemplate(w, "event-drilldown", view); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 		}
 	}
 }

@@ -66,7 +66,7 @@ func newTestHandlerWithAdmin(t *testing.T) (handler http.Handler, apiKey string,
 		t.Fatalf("creating second test project: %v", err)
 	}
 
-	adminSessions = session.New("admin-secret", "traccia_admin_session", "/admin")
+	adminSessions = session.New("admin-secret", "traccia_admin", "/")
 	handler = dashboard.NewHandler(dashboard.Deps{
 		Auth:                 usecase.NewAuthenticateProject(projects, fakeKeyHasher{}),
 		GetStats:             usecase.NewGetStats(events),
@@ -75,6 +75,7 @@ func newTestHandlerWithAdmin(t *testing.T) (handler http.Handler, apiKey string,
 		Sessions:             session.New("test-secret", "traccia_session", "/dashboard"),
 		LoginLimiter:         ratelimit.New(1000),
 		AdminSessions:        adminSessions,
+		GetAdminUser:         usecase.NewGetAdminUser(fakeAdminUsers{"some-admin-id"}),
 		ListProjects:         usecase.NewListProjects(projects),
 		GetProject:           usecase.NewGetProject(projects),
 	})
@@ -84,7 +85,7 @@ func newTestHandlerWithAdmin(t *testing.T) (handler http.Handler, apiKey string,
 
 func adminSessionCookie(adminSessions *session.Manager) *http.Cookie {
 	rec := httptest.NewRecorder()
-	adminSessions.SetCookie(rec, "some-admin-id")
+	adminSessions.SetCookie(rec, httptest.NewRequest(http.MethodGet, "/", nil), "some-admin-id")
 	return rec.Result().Cookies()[0]
 }
 
@@ -150,7 +151,7 @@ func TestDashboard_LoginSucceedsAndOverviewRenders(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "Eventos totales") {
+	if !strings.Contains(rec.Body.String(), "Visitantes") {
 		t.Errorf("expected overview page content, got: %s", rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "<html") {
@@ -174,7 +175,7 @@ func TestDashboard_HTMXRequestGetsFragmentOnly(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "<html") {
 		t.Errorf("expected a fragment (no <html>) for an htmx request, got: %s", rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "Eventos totales") {
+	if !strings.Contains(rec.Body.String(), "Visitantes") {
 		t.Errorf("expected fragment to still contain the stats content")
 	}
 }
@@ -183,7 +184,7 @@ func TestDashboard_EventDrilldownRejectsUnknownType(t *testing.T) {
 	handler, apiKey := newTestHandler(t)
 	cookie := loginAndGetCookie(t, handler, apiKey)
 
-	req := httptest.NewRequest(http.MethodGet, "/dashboard/events/bogus/some_event", nil)
+	req := httptest.NewRequest(http.MethodGet, "/dashboard/events?type=bogus&name=some_event", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -197,7 +198,7 @@ func TestDashboard_EventDrilldownRendersSamples(t *testing.T) {
 	handler, apiKey := newTestHandler(t)
 	cookie := loginAndGetCookie(t, handler, apiKey)
 
-	req := httptest.NewRequest(http.MethodGet, "/dashboard/events/custom/calculator_used", nil)
+	req := httptest.NewRequest(http.MethodGet, "/dashboard/events?type=custom&name=calculator_used", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -312,7 +313,7 @@ func TestDashboard_OverviewHidesSwitcherWithoutAdminSession(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if strings.Contains(rec.Body.String(), "Second Site") {
+	if strings.Contains(rec.Body.String(), `class="switcher"`) {
 		t.Errorf("expected the switcher to stay hidden without an admin session, got: %s", rec.Body.String())
 	}
 }
@@ -418,5 +419,21 @@ func TestDashboard_LoginIsRateLimitedPerIP(t *testing.T) {
 	handler.ServeHTTP(second, newReq())
 	if second.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected second attempt to be rate limited with 429, got %d", second.Code)
+	}
+}
+
+func TestDashboard_SwitchProjectRejectsRemovedAdmin(t *testing.T) {
+	handler, _, secondProjectID, adminSessions := newTestHandlerWithAdmin(t)
+
+	rec := httptest.NewRecorder()
+	adminSessions.SetCookie(rec, httptest.NewRequest(http.MethodGet, "/", nil), "deleted-admin-id")
+	req := httptest.NewRequest(http.MethodPost, "/dashboard/switch", strings.NewReader("project_id="+secondProjectID))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(rec.Result().Cookies()[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a session of a removed admin, got %d", rec.Code)
 	}
 }

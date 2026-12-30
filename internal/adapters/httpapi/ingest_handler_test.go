@@ -12,10 +12,10 @@ import (
 
 func TestHandleTrack_HappyPath(t *testing.T) {
 	events := &fakeEventRepo{}
-	track := usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{})
+	track := usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{}, testGate())
 	handler := httpapi.HandleTrack(track)
 
-	body := `{"project_id":"p1","visitor_id":"v1","path":"/calculator"}`
+	body := `{"project_id":"11111111-1111-4111-8111-111111111111","visitor_id":"22222222-2222-4222-8222-222222222222","path":"/calculator"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/track", bytes.NewBufferString(body))
 	rec := httptest.NewRecorder()
 	handler(rec, req)
@@ -30,7 +30,7 @@ func TestHandleTrack_HappyPath(t *testing.T) {
 
 func TestHandleTrack_RejectsInvalidBody(t *testing.T) {
 	events := &fakeEventRepo{}
-	track := usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{})
+	track := usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{}, testGate())
 	handler := httpapi.HandleTrack(track)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/track", bytes.NewBufferString("not json"))
@@ -44,7 +44,7 @@ func TestHandleTrack_RejectsInvalidBody(t *testing.T) {
 
 func TestHandleTrack_RejectsMissingProjectOrVisitor(t *testing.T) {
 	events := &fakeEventRepo{}
-	track := usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{})
+	track := usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{}, testGate())
 	handler := httpapi.HandleTrack(track)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/track", bytes.NewBufferString(`{}`))
@@ -61,10 +61,10 @@ func TestHandleTrack_RejectsMissingProjectOrVisitor(t *testing.T) {
 
 func TestHandleIdentify_HappyPath(t *testing.T) {
 	visitors := &fakeVisitorRepo{}
-	identify := usecase.NewIdentifyVisitor(visitors)
+	identify := usecase.NewIdentifyVisitor(visitors, testGate())
 	handler := httpapi.HandleIdentify(identify)
 
-	body := `{"project_id":"p1","visitor_id":"v1","name":"Antonio (yo mismo)"}`
+	body := `{"project_id":"11111111-1111-4111-8111-111111111111","visitor_id":"22222222-2222-4222-8222-222222222222","name":"Antonio (yo mismo)"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/identify", bytes.NewBufferString(body))
 	rec := httptest.NewRecorder()
 	handler(rec, req)

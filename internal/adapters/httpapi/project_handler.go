@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"github.com/antoniojosev/traccia/internal/usecase"
 )
 
@@ -20,8 +21,8 @@ type createProjectResponse struct {
 
 // HandleCreateProject is gated by adminToken, not a per-project API key —
 // this is a control-plane action (minting new tenants), not a data-plane
-// one. There's no UI for it yet: call it once via curl to bootstrap a
-// project, save the returned api_key, it's never shown again.
+// one. It is the scriptable twin of the admin panel's form; the returned api_key
+// is never shown again.
 func HandleCreateProject(adminToken string, createProject *usecase.CreateProject) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if adminToken == "" || subtle.ConstantTimeCompare([]byte(bearerToken(r)), []byte(adminToken)) != 1 {
@@ -37,7 +38,7 @@ func HandleCreateProject(adminToken string, createProject *usecase.CreateProject
 
 		project, plainKey, err := createProject.Execute(r.Context(), req.Name, req.Domain)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 

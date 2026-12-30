@@ -2,7 +2,7 @@
 {{template "header" .}}
 {{template "nav" .}}
 <main class="narrow">
-  <a href="/admin" class="link-button">← Volver a proyectos</a>
+  <a href="/admin/projects" class="link-button">← Volver a proyectos</a>
   <h1>Nuevo proyecto</h1>
   {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
   <form method="post" action="/admin/projects/new">
@@ -22,7 +22,7 @@
 {{template "header" .}}
 {{template "nav" .}}
 <main class="narrow">
-  <a href="/admin" class="link-button">← Volver a proyectos</a>
+  <a href="/admin/projects" class="link-button">← Volver a proyectos</a>
   <h1>Proyecto creado</h1>
   <p class="warning">Esta API key solo se muestra una vez. Guardala ahora — es la que necesitás para leer stats vía API o para que otra persona entre al dashboard.</p>
   <div class="key-box">
