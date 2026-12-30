@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"net/http"
 
 	"github.com/antoniojosev/traccia/internal/usecase"
@@ -37,7 +38,7 @@ func HandleCreateProject(adminToken string, createProject *usecase.CreateProject
 
 		project, plainKey, err := createProject.Execute(r.Context(), req.Name, req.Domain)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 

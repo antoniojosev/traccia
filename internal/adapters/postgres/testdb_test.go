@@ -8,17 +8,9 @@ import (
 	"testing"
 
 	"github.com/antoniojosev/traccia/internal/adapters/postgres"
+	"github.com/antoniojosev/traccia/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// migrationFiles must list every migration under migrations/, in order —
-// there's no migration runner (see README), so tests apply the exact same
-// files a fresh self-hosted instance would via docker-entrypoint-initdb.d.
-var migrationFiles = []string{
-	"../../../migrations/0001_init.sql",
-	"../../../migrations/0002_plugin_kv.sql",
-	"../../../migrations/0003_admin_users.sql",
-}
 
 // setupTestPool connects to a throwaway Postgres instance and applies the
 // real migration file (not a hand-maintained copy of it), so these tests
@@ -49,17 +41,10 @@ func setupTestPool(t *testing.T) *pgxpool.Pool {
 func resetSchema(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
 
-	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS events, visitors, projects, plugin_kv, admin_users CASCADE`); err != nil {
-		t.Fatalf("dropping tables: %v", err)
+	if _, err := pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+		t.Fatalf("resetting schema: %v", err)
 	}
-
-	for _, path := range migrationFiles {
-		migration, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("reading migration file %s: %v", path, err)
-		}
-		if _, err := pool.Exec(ctx, string(migration)); err != nil {
-			t.Fatalf("applying migration %s: %v", path, err)
-		}
+	if _, err := postgres.Migrate(ctx, pool, migrations.Files); err != nil {
+		t.Fatalf("applying migrations: %v", err)
 	}
 }

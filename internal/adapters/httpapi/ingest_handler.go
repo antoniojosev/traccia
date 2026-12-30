@@ -2,12 +2,47 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"github.com/antoniojosev/traccia/internal/adapters/ratelimit"
 	"github.com/antoniojosev/traccia/internal/domain"
 	"github.com/antoniojosev/traccia/internal/usecase"
 )
+
+// maxIngestBody is generous for an event with a stack trace and keeps a
+// single request from exhausting memory: bodies are decoded in full.
+const maxIngestBody = 64 << 10
+
+// decodeIngest ignores Content-Type on purpose. The SDK sends text/plain so
+// that browsers skip the CORS preflight.
+func decodeIngest(w http.ResponseWriter, r *http.Request, dst any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxIngestBody)).Decode(dst)
+	if err == nil {
+		return true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+	} else {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+	}
+	return false
+}
+
+func writeIngestError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, usecase.ErrInvalidEvent), errors.Is(err, usecase.ErrInvalidIdentify):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, usecase.ErrUnknownProject):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, usecase.ErrOriginNotAllowed):
+		http.Error(w, err.Error(), http.StatusForbidden)
+	default:
+		httperr.Internal(w, err)
+	}
+}
 
 type trackRequest struct {
 	ProjectID string         `json:"project_id"`
@@ -24,14 +59,12 @@ type trackRequest struct {
 // your page source can already send fake events to your project_id, so
 // gating this behind a "secret" would be theater. What must stay secret is
 // the ability to *read* stats, which is a separate, key-protected endpoint.
-// Referential integrity (an unknown project_id fails to insert) comes for
-// free from the events.project_id foreign key, so no repository lookup is
-// needed on this hot path.
+// The project must exist and, when it declares a domain, a browser must be
+// sending from it — see usecase.ProjectGate.
 func HandleTrack(track *usecase.TrackEvent) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req trackRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid body", http.StatusBadRequest)
+		if !decodeIngest(w, r, &req) {
 			return
 		}
 
@@ -45,9 +78,10 @@ func HandleTrack(track *usecase.TrackEvent) http.HandlerFunc {
 			IP:        ratelimit.ClientIP(r),
 			UserAgent: r.UserAgent(),
 			Metadata:  req.Metadata,
+			Origin:    r.Header.Get("Origin"),
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeIngestError(w, err)
 			return
 		}
 
@@ -66,8 +100,7 @@ type identifyRequest struct {
 func HandleIdentify(identify *usecase.IdentifyVisitor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req identifyRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid body", http.StatusBadRequest)
+		if !decodeIngest(w, r, &req) {
 			return
 		}
 
@@ -76,9 +109,10 @@ func HandleIdentify(identify *usecase.IdentifyVisitor) http.HandlerFunc {
 			VisitorID:  req.VisitorID,
 			Name:       req.Name,
 			Properties: req.Properties,
+			Origin:     r.Header.Get("Origin"),
 		})
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeIngestError(w, err)
 			return
 		}
 

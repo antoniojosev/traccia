@@ -80,13 +80,13 @@
   <section>
     <h2>Eventos custom</h2>
     <table><tbody>
-      {{range .Stats.CustomEventNames}}<tr><td><a href="#" hx-get="/dashboard/events/custom/{{.Name}}" hx-target="#drilldown" hx-swap="innerHTML">{{.Name}}</a></td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
+      {{range .Stats.CustomEventNames}}<tr><td><a href="#" hx-get="/dashboard/events?type=custom&amp;name={{.Name | urlquery}}" hx-include=".filters" hx-target="#drilldown" hx-swap="innerHTML">{{.Name}}</a></td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
     </tbody></table>
   </section>
   <section>
     <h2>Errores</h2>
     <table><tbody>
-      {{range .Stats.ErrorEventNames}}<tr><td><a href="#" hx-get="/dashboard/events/error/{{.Name}}" hx-target="#drilldown" hx-swap="innerHTML">{{.Name}}</a></td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
+      {{range .Stats.ErrorEventNames}}<tr><td><a href="#" hx-get="/dashboard/events?type=error&amp;name={{.Name | urlquery}}" hx-include=".filters" hx-target="#drilldown" hx-swap="innerHTML">{{.Name}}</a></td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
     </tbody></table>
   </section>
   {{range .Panels}}

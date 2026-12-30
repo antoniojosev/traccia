@@ -2,7 +2,6 @@ package usecase_test
 
 import (
 	"context"
-	"errors"
 
 	"github.com/antoniojosev/traccia/internal/domain"
 )
@@ -23,7 +22,7 @@ func (f *fakeAdminUserRepo) Create(_ context.Context, user domain.AdminUser) err
 func (f *fakeAdminUserRepo) FindByUsername(_ context.Context, username string) (domain.AdminUser, error) {
 	u, ok := f.byUsername[username]
 	if !ok {
-		return domain.AdminUser{}, errors.New("not found")
+		return domain.AdminUser{}, domain.ErrProjectNotFound
 	}
 	return u, nil
 }
@@ -46,7 +45,7 @@ func (f *fakeAdminUserRepo) FindByID(_ context.Context, id string) (domain.Admin
 			return u, nil
 		}
 	}
-	return domain.AdminUser{}, errors.New("not found")
+	return domain.AdminUser{}, domain.ErrProjectNotFound
 }
 
 func (f *fakeAdminUserRepo) Delete(_ context.Context, id string) error {
@@ -56,7 +55,7 @@ func (f *fakeAdminUserRepo) Delete(_ context.Context, id string) error {
 			return nil
 		}
 	}
-	return errors.New("not found")
+	return domain.ErrProjectNotFound
 }
 
 type fakePasswordHasher struct{}

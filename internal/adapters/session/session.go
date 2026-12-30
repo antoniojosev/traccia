@@ -77,25 +77,33 @@ func (m *Manager) verify(token string) (subject string, err error) {
 	return fields[0], nil
 }
 
-func (m *Manager) SetCookie(w http.ResponseWriter, subject string) {
+func (m *Manager) SetCookie(w http.ResponseWriter, r *http.Request, subject string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     m.cookieName,
 		Value:    m.issue(subject),
 		Path:     m.path,
 		HttpOnly: true,
+		Secure:   isHTTPS(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(m.ttl.Seconds()),
 	})
 }
 
-func (m *Manager) ClearCookie(w http.ResponseWriter) {
+func (m *Manager) ClearCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     m.cookieName,
 		Value:    "",
 		Path:     m.path,
 		HttpOnly: true,
+		Secure:   isHTTPS(r),
 		MaxAge:   -1,
 	})
+}
+
+// isHTTPS also looks at X-Forwarded-Proto because TLS normally ends at the
+// reverse proxy. Plain-HTTP installs (local development) keep working.
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 // SubjectFromRequest returns the authenticated subject, or ErrInvalid if

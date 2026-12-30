@@ -9,7 +9,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var ErrProjectNotFound = errors.New("postgres: project not found")
+// ErrProjectNotFound is the domain error, kept under this name for callers
+// that already match on it.
+var ErrProjectNotFound = domain.ErrProjectNotFound
 
 type ProjectRepository struct {
 	pool *pgxpool.Pool

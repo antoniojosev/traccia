@@ -8,7 +8,6 @@ services:
       POSTGRES_DB: traccia
     volumes:
       - traccia_pgdata:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d
     ports:
       - "5432:5432"
     healthcheck:
@@ -22,12 +21,7 @@ services:
     restart: unless-stopped
     depends_on:
       postgres:
-        # Not just "container started" — pg_isready only succeeds once
-        # Postgres finishes running migrations/*.sql via
-        # docker-entrypoint-initdb.d and is actually accepting queries.
-        # Without this, the app can boot and serve /healthz (which has no
-        # DB dependency) before Postgres is really ready, and the first
-        # real query racing that window fails.
+        # The app applies migrations at boot, so Postgres must accept queries.
         condition: service_healthy
     environment:
       PORT: 8080

@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
-	"time"
+	"os/signal"
+	"syscall"
 
 	"github.com/antoniojosev/traccia/internal/adapters/admin"
 	"github.com/antoniojosev/traccia/internal/adapters/apikey"
@@ -24,6 +26,8 @@ import (
 	"github.com/antoniojosev/traccia/internal/config"
 	"github.com/antoniojosev/traccia/internal/ports"
 	"github.com/antoniojosev/traccia/internal/usecase"
+	"github.com/antoniojosev/traccia/migrations"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -42,7 +46,8 @@ func main() {
 		slog.Warn("SESSION_SECRET is not set, deriving one from ADMIN_TOKEN — set your own for production")
 	}
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	pool, err := postgres.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		slog.Error("connecting to postgres", "error", err)
@@ -50,6 +55,30 @@ func main() {
 	}
 	defer pool.Close()
 
+	applied, err := postgres.Migrate(ctx, pool, migrations.Files)
+	if err != nil {
+		slog.Error("applying migrations", "error", err)
+		os.Exit(1)
+	}
+	if len(applied) > 0 {
+		slog.Info("migrations applied", "files", applied)
+	}
+
+	handler, err := newHandler(cfg, pool)
+	if err != nil {
+		slog.Error("starting", "error", err)
+		os.Exit(1)
+	}
+
+	slog.Info("traccia listening", "port", cfg.Port)
+	if err := serve(ctx, newServer(":"+cfg.Port, handler)); err != nil {
+		slog.Error("server stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+// newHandler wires every adapter and usecase into one HTTP handler.
+func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	// Default adapters — swap any of these for your own implementation of
 	// the matching port without touching a usecase.
 	rawEvents := postgres.NewEventRepository(pool)
@@ -64,8 +93,7 @@ func main() {
 
 	pluginManager, err := plugins.Load(cfg.PluginsDir, pluginKV)
 	if err != nil {
-		slog.Error("loading plugins", "dir", cfg.PluginsDir, "error", err)
-		os.Exit(1)
+		return nil, fmt.Errorf("loading plugins from %s: %w", cfg.PluginsDir, err)
 	}
 
 	// Every usecase depends on ports.EventRepository, not Postgres directly
@@ -73,6 +101,7 @@ func main() {
 	// hook, and no usecase needs to know it exists.
 	events := plugins.NewEventRepositoryDecorator(rawEvents, pluginManager)
 
+	gate := usecase.NewProjectGate(projects)
 	auth := usecase.NewAuthenticateProject(projects, keyHasher)
 	getStats := usecase.NewGetStats(events)
 
@@ -80,15 +109,19 @@ func main() {
 		AdminToken:      cfg.AdminToken,
 		Auth:            auth,
 		CreateProject:   usecase.NewCreateProject(projects, keyHasher),
-		TrackEvent:      usecase.NewTrackEvent(events, uaParser, geoResolver),
-		IdentifyVisitor: usecase.NewIdentifyVisitor(visitors),
+		TrackEvent:      usecase.NewTrackEvent(events, uaParser, geoResolver, gate),
+		IdentifyVisitor: usecase.NewIdentifyVisitor(visitors, gate),
 		GetStats:        getStats,
 		RateLimiter:     ratelimit.New(cfg.RateLimitPerMinute),
 		Ping:            pool.Ping,
 	})
 
 	dashboardSessions := session.New(cfg.SessionSecret, "traccia_session", "/dashboard")
-	adminSessions := session.New(cfg.SessionSecret, "traccia_admin_session", "/admin")
+	// Scoped to the whole origin because the dashboard's project switcher
+	// needs it too. The name changed along with the path: a browser holding
+	// the old /admin-only cookie would otherwise send both.
+	adminSessions := session.New(cfg.SessionSecret, "traccia_admin", "/")
+	getAdminUser := usecase.NewGetAdminUser(adminUsers)
 	dashboardHandler := dashboard.NewHandler(dashboard.Deps{
 		Auth:                 auth,
 		GetStats:             getStats,
@@ -98,6 +131,7 @@ func main() {
 		LoginLimiter:         ratelimit.New(cfg.LoginRateLimitPerMinute),
 		Panels:               dashboardPanels(pluginManager),
 		AdminSessions:        adminSessions,
+		GetAdminUser:         getAdminUser,
 		ListProjects:         usecase.NewListProjects(projects),
 		GetProject:           usecase.NewGetProject(projects),
 	})
@@ -115,7 +149,7 @@ func main() {
 		RotateAPIKey:          usecase.NewRotateAPIKey(projects, keyHasher),
 		AddAdminUser:          usecase.NewAddAdminUser(adminUsers, passwordHasher),
 		ListAdminUsers:        usecase.NewListAdminUsers(adminUsers),
-		GetAdminUser:          usecase.NewGetAdminUser(adminUsers),
+		GetAdminUser:          getAdminUser,
 		DeleteAdminUser:       usecase.NewDeleteAdminUser(adminUsers),
 		DashboardSessions:     dashboardSessions,
 		LoginLimiter:          ratelimit.New(cfg.LoginRateLimitPerMinute),
@@ -126,43 +160,13 @@ func main() {
 	// single trailing-slash prefix pattern wouldn't match the bare path.
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", webui.Handler())
-	mux.Handle("/dashboard", dashboardHandler)
-	mux.Handle("/dashboard/", dashboardHandler)
-	mux.Handle("/admin", adminHandler)
-	mux.Handle("/admin/", adminHandler)
+	mux.Handle("/dashboard", panel(dashboardHandler))
+	mux.Handle("/dashboard/", panel(dashboardHandler))
+	mux.Handle("/admin", panel(adminHandler))
+	mux.Handle("/admin/", panel(adminHandler))
 	mux.Handle("/", apiRouter)
 
-	slog.Info("traccia listening", "port", cfg.Port)
-	if err := http.ListenAndServe(":"+cfg.Port, requestLogger(mux)); err != nil {
-		slog.Error("server stopped", "error", err)
-		os.Exit(1)
-	}
-}
-
-// statusRecorder captures the status code a handler wrote, since
-// http.ResponseWriter doesn't expose it after the fact.
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (r *statusRecorder) WriteHeader(status int) {
-	r.status = status
-	r.ResponseWriter.WriteHeader(status)
-}
-
-func requestLogger(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
-		slog.Info("request",
-			"method", r.Method,
-			"path", r.URL.Path,
-			"status", rec.status,
-			"duration_ms", time.Since(start).Milliseconds(),
-		)
-	})
+	return mux, nil
 }
 
 // loadGeoResolver returns a MaxMind-backed resolver if GEOIP_DB_PATH is

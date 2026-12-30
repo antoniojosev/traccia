@@ -171,7 +171,7 @@ func (r *EventRepository) RecentByName(ctx context.Context, filter domain.StatsF
 		SELECT visitor_id, metadata, created_at
 		FROM events e
 		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3
-			AND e.event_type = $4 AND e.event_name = $5
+			AND e.event_type = $4 AND e.event_name = $5 `+filterClause(filter)+`
 		ORDER BY e.created_at DESC
 		LIMIT $6
 	`, filter.ProjectID, filter.Since, filter.Until, string(eventType), name, limit)

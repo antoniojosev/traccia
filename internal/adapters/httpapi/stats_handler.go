@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"net/http"
 	"time"
 
@@ -28,7 +29,7 @@ func HandleStats(auth *usecase.AuthenticateProject, stats *usecase.GetStats) htt
 
 		result, err := stats.Execute(r.Context(), in)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 

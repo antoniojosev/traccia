@@ -28,8 +28,8 @@ func newTestRouterWithPing(t *testing.T, rateLimitPerMinute int, ping func(conte
 		AdminToken:      "admin-token",
 		Auth:            usecase.NewAuthenticateProject(projects, fakeKeyHasher{}),
 		CreateProject:   usecase.NewCreateProject(projects, fakeKeyHasher{}),
-		TrackEvent:      usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{}),
-		IdentifyVisitor: usecase.NewIdentifyVisitor(visitors),
+		TrackEvent:      usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{}, testGate()),
+		IdentifyVisitor: usecase.NewIdentifyVisitor(visitors, testGate()),
 		GetStats:        usecase.NewGetStats(events),
 		RateLimiter:     ratelimit.New(rateLimitPerMinute),
 		Ping:            ping,
@@ -55,8 +55,8 @@ func newTestRouterWithProject(t *testing.T, rateLimitPerMinute int) (http.Handle
 		AdminToken:      "admin-token",
 		Auth:            usecase.NewAuthenticateProject(projects, fakeKeyHasher{}),
 		CreateProject:   create,
-		TrackEvent:      usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{}),
-		IdentifyVisitor: usecase.NewIdentifyVisitor(visitors),
+		TrackEvent:      usecase.NewTrackEvent(events, fakeUAParser{}, fakeGeoResolver{}, testGate()),
+		IdentifyVisitor: usecase.NewIdentifyVisitor(visitors, testGate()),
 		GetStats:        usecase.NewGetStats(events),
 		RateLimiter:     ratelimit.New(rateLimitPerMinute),
 	})
@@ -81,7 +81,7 @@ func TestRouter_CORSPreflight(t *testing.T) {
 func TestRouter_RateLimitReturns429WhenExceeded(t *testing.T) {
 	router := newTestRouter(t, 1) // burst of 1
 
-	body := `{"project_id":"p1","visitor_id":"v1"}`
+	body := `{"project_id":"11111111-1111-4111-8111-111111111111","visitor_id":"22222222-2222-4222-8222-222222222222"}`
 	first := httptest.NewRequest(http.MethodPost, "/api/v1/track", bytes.NewBufferString(body))
 	first.RemoteAddr = "203.0.113.10:1234"
 	rec1 := httptest.NewRecorder()

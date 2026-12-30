@@ -10,6 +10,7 @@ package admin
 import (
 	"context"
 	"errors"
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"html/template"
 	"net/http"
 
@@ -87,7 +88,7 @@ func requireAdminSession(deps Deps, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		needsSetup, err := deps.NeedsSetup.Execute(r.Context())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 		if needsSetup {
@@ -104,7 +105,7 @@ func requireAdminSession(deps Deps, next http.HandlerFunc) http.HandlerFunc {
 		// re-check against the database on every request to revoke access
 		// immediately when an admin is removed.
 		if _, err := deps.GetAdminUser.Execute(r.Context(), subject); err != nil {
-			deps.Sessions.ClearCookie(w)
+			deps.Sessions.ClearCookie(w, r)
 			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 			return
 		}
@@ -121,7 +122,7 @@ func handleSetupPage(deps Deps, tmpl *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		needsSetup, err := deps.NeedsSetup.Execute(r.Context())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 		if !needsSetup {
@@ -163,7 +164,7 @@ func handleSetupSubmit(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			return
 		}
 
-		deps.Sessions.SetCookie(w, user.ID)
+		deps.Sessions.SetCookie(w, r, user.ID)
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 	}
 }
@@ -177,7 +178,7 @@ func handleLoginPage(deps Deps, tmpl *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		needsSetup, err := deps.NeedsSetup.Execute(r.Context())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 		if needsSetup {
@@ -205,14 +206,14 @@ func handleLoginSubmit(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			return
 		}
 
-		deps.Sessions.SetCookie(w, user.ID)
+		deps.Sessions.SetCookie(w, r, user.ID)
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 	}
 }
 
 func handleLogout(deps Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		deps.Sessions.ClearCookie(w)
+		deps.Sessions.ClearCookie(w, r)
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 	}
 }
@@ -240,7 +241,7 @@ func handleProjectsList(deps Deps, tmpl *template.Template) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		projects, err := deps.ListProjects.Execute(r.Context())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 
@@ -291,7 +292,7 @@ func handleNewProjectSubmit(deps Deps, tmpl *template.Template) http.HandlerFunc
 
 		project, apiKey, err := deps.CreateProject.Execute(r.Context(), name, r.FormValue("domain"))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 
@@ -311,7 +312,7 @@ func handleViewProject(deps Deps) http.HandlerFunc {
 			return
 		}
 
-		deps.DashboardSessions.SetCookie(w, id)
+		deps.DashboardSessions.SetCookie(w, r, id)
 		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 	}
 }
@@ -343,7 +344,7 @@ func handleDeleteSubmit(deps Deps) http.HandlerFunc {
 			return
 		}
 		if err := deps.DeleteProject.Execute(r.Context(), id); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
@@ -435,7 +436,7 @@ func handleRotateKeySubmit(deps Deps, tmpl *template.Template) http.HandlerFunc 
 
 		newKey, err := deps.RotateAPIKey.Execute(r.Context(), id)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			httperr.Internal(w, err)
 			return
 		}
 
@@ -467,7 +468,7 @@ func handleUsersList(deps Deps, tmpl *template.Template) http.HandlerFunc {
 func renderUsersList(ctx context.Context, w http.ResponseWriter, tmpl *template.Template, deps Deps, view usersListView, status int) {
 	users, err := deps.ListAdminUsers.Execute(ctx)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		httperr.Internal(w, err)
 		return
 	}
 	for _, u := range users {
@@ -529,11 +530,11 @@ func handleDeleteUserSubmit(deps Deps) http.HandlerFunc {
 			return
 		}
 		if err := deps.DeleteAdminUser.Execute(r.Context(), id); err != nil {
-			status := http.StatusInternalServerError
 			if errors.Is(err, usecase.ErrCannotDeleteLastAdmin) {
-				status = http.StatusBadRequest
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
 			}
-			http.Error(w, err.Error(), status)
+			httperr.Internal(w, err)
 			return
 		}
 		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)

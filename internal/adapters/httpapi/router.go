@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	traccia "github.com/antoniojosev/traccia"
@@ -43,7 +44,8 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if deps.Ping != nil {
 			if err := deps.Ping(r.Context()); err != nil {
-				http.Error(w, "database unreachable: "+err.Error(), http.StatusServiceUnavailable)
+				slog.Error("healthz: database unreachable", "error", err)
+				http.Error(w, "database unreachable", http.StatusServiceUnavailable)
 				return
 			}
 		}
@@ -79,6 +81,9 @@ func withCORS(next http.HandlerFunc) http.HandlerFunc {
 
 func corsPreflight(w http.ResponseWriter, r *http.Request) {
 	setCORSHeaders(w)
+	// Sites that vendored an older SDK still send JSON and preflight; let the
+	// browser reuse the answer instead of asking before every event.
+	w.Header().Set("Access-Control-Max-Age", "86400")
 	w.WriteHeader(http.StatusNoContent)
 }
 

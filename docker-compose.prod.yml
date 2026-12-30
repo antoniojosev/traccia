@@ -16,9 +16,7 @@
 #   SESSION_SECRET     signs dashboard/admin login cookies
 #   POSTGRES_PASSWORD  database password (also embedded in DATABASE_URL)
 #
-# Migrations in migrations/ are applied by Postgres itself on the FIRST
-# boot of a fresh volume (docker-entrypoint-initdb.d) — nothing to run by
-# hand on initial deploy.
+# The app applies pending migrations itself at boot.
 
 services:
   postgres:
@@ -30,7 +28,6 @@ services:
       POSTGRES_DB: traccia
     volumes:
       - traccia_pgdata:/var/lib/postgresql/data
-      - ./migrations:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U traccia"]
       interval: 5s
@@ -46,8 +43,7 @@ services:
     restart: unless-stopped
     depends_on:
       postgres:
-        # pg_isready only succeeds once initdb.d migrations finished —
-        # same race documented in docker-compose.yml.
+        # The app applies migrations at boot, so Postgres must accept queries.
         condition: service_healthy
     environment:
       PORT: 8080
