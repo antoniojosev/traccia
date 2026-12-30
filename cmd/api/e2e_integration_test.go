@@ -212,3 +212,56 @@ func TestMigrate_AdoptsInstallationsOlderThanTheRunner(t *testing.T) {
 		t.Errorf("second run applied %v, error %v", again, err)
 	}
 }
+
+func TestE2E_OverviewAndMCPAgree(t *testing.T) {
+	server, pool := newInstance(t, func(cfg *config.Config) { cfg.MCPToken = "mcp-token" })
+	seedProject(t, pool, siteA, "sitio-a", "a.com")
+	seedProject(t, pool, siteB, "sitio-b", "b.com")
+
+	send := func(userAgent, body string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/track", strings.NewReader(body))
+		req.Header.Set("Origin", "https://a.com")
+		req.Header.Set("User-Agent", userAgent)
+		if code, answer := newBrowser(t, server.URL).do(req); code != http.StatusAccepted {
+			t.Fatalf("track: %d %s", code, answer)
+		}
+	}
+	firefox := "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+	send(firefox, `{"project_id":"`+siteA+`","visitor_id":"`+visitor+`","path":"/","referrer":"https://bing.com/","utm":{"source":"X","campaign":"ep01"}}`)
+	send(firefox, `{"project_id":"`+siteA+`","visitor_id":"`+visitor+`","type":"error","name":"TypeError","metadata":{"message":"boom"}}`)
+	send(firefox, `{"project_id":"`+siteA+`","visitor_id":"","path":"/"}`) // asked not to be tracked
+	send("Googlebot/2.1", `{"project_id":"`+siteA+`","visitor_id":"`+visitor+`","path":"/"}`)
+
+	call := func(token, method, params string) (int, string) {
+		req, _ := http.NewRequest(http.MethodPost, server.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
+		req.Header.Set("Authorization", "Bearer "+token)
+		return newBrowser(t, server.URL).do(req)
+	}
+	if code, _ := call("wrong", "tools/list", "{}"); code != http.StatusUnauthorized {
+		t.Errorf("wrong token: %d", code)
+	}
+	expect := func(params string, fragments ...string) {
+		t.Helper()
+		_, body := call("mcp-token", "tools/call", params)
+		plain := strings.ReplaceAll(body, `\"`, `"`)
+		for _, f := range fragments {
+			if !strings.Contains(plain, f) {
+				t.Errorf("%s: missing %s in %s", params, f, plain)
+			}
+		}
+	}
+	expect(`{"name":"list_sites"}`, `"name":"sitio-a","domain":"a.com","visitors":2,"previous_visitors":0,"pageviews":2,"errors":1,"bot_pageviews":1`, `"name":"sitio-b"`, `"last_visit":null`)
+	expect(`{"name":"site_stats","arguments":{"site":"www.a.com","days":30}}`, `"unique_visitors":2`, `"referrer":"bing.com"`, `"source":"x"`, `"campaign":"ep01"`)
+	expect(`{"name":"recent_events","arguments":{"site":"sitio-a","type":"error","name":"TypeError"}}`, `"message":"boom"`)
+	expect(`{"name":"site_stats","arguments":{"site":"otro"}}`, `"isError":true`, "there are: sitio-b, sitio-a")
+
+	b := newBrowser(t, server.URL)
+	b.setup()
+	_, page := b.get("/admin")
+	for _, want := range []string{"sitio-a", "sitio-b", "2 visitantes y 2 vistas", "nunca"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("overview: missing %q", want)
+		}
+	}
+}

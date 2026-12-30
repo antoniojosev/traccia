@@ -13,6 +13,8 @@ type EventRepository interface {
 	Stats(ctx context.Context, filter domain.StatsFilter) (domain.Stats, error)
 	// Totals is the headline part of Stats alone, for comparing windows.
 	Totals(ctx context.Context, filter domain.StatsFilter) (domain.Totals, error)
+	// Overview summarizes every project; the filter's ProjectID is ignored.
+	Overview(ctx context.Context, filter domain.StatsFilter) ([]domain.SiteSummary, error)
 	// RecentByName drills into a single custom/error event name — e.g. the
 	// dashboard's "calculator_used" panel showing the last N occurrences
 	// with their full metadata, which a grouped aggregate can't express.

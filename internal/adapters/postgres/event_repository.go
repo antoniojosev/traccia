@@ -145,6 +145,32 @@ func (r *EventRepository) Totals(ctx context.Context, filter domain.StatsFilter)
 	return t, nil
 }
 
+// Overview reads both the window and the one before it in a single pass.
+func (r *EventRepository) Overview(ctx context.Context, f domain.StatsFilter) ([]domain.SiteSummary, error) {
+	previous := f.Previous()
+	rows, err := r.pool.Query(ctx, `
+		SELECT p.id, p.name, p.domain,
+			count(DISTINCT e.visitor_id) FILTER (WHERE e.device_type <> 'bot' AND e.created_at >= $3 AND e.created_at < $4) AS visitors,
+			count(DISTINCT e.visitor_id) FILTER (WHERE e.device_type <> 'bot' AND e.created_at < $2),
+			count(*) FILTER (WHERE e.device_type <> 'bot' AND e.event_type = 'pageview' AND e.created_at >= $3 AND e.created_at < $4),
+			count(*) FILTER (WHERE e.device_type <> 'bot' AND e.event_type = 'error' AND e.created_at >= $3 AND e.created_at < $4),
+			count(*) FILTER (WHERE e.device_type = 'bot' AND e.event_type = 'pageview' AND e.created_at >= $3 AND e.created_at < $4),
+			(SELECT max(l.created_at) FROM events l
+				WHERE l.project_id = p.id AND l.device_type <> 'bot' AND l.event_type = 'pageview')
+		FROM projects p
+		LEFT JOIN events e ON e.project_id = p.id AND e.created_at >= $1 AND e.created_at < $4
+		GROUP BY p.id
+		ORDER BY visitors DESC, p.name
+	`, previous.Since, previous.Until, f.Since, f.Until)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (s domain.SiteSummary, err error) {
+		err = row.Scan(&s.ProjectID, &s.Name, &s.Domain, &s.Visitors, &s.PreviousVisitors, &s.Pageviews, &s.Errors, &s.Bots, &s.LastVisit)
+		return s, err
+	})
+}
+
 // campaigns counts visitors rather than events: a tag belongs to the
 // arrival, however many pages follow it.
 func (r *EventRepository) campaigns(ctx context.Context, f domain.StatsFilter, exclude string) ([]domain.CampaignCount, error) {

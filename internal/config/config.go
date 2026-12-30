@@ -37,6 +37,8 @@ type Config struct {
 	// BotNetworks lists extra CIDR networks, comma-separated, whose visits
 	// count as bots — e.g. the ones your host takes screenshots from.
 	BotNetworks string
+	// MCPToken lets AI assistants read statistics at /mcp. Empty disables it.
+	MCPToken string
 }
 
 func Load() (Config, error) {
@@ -46,6 +48,7 @@ func Load() (Config, error) {
 	}
 	return Config{
 		TimeZone:                timeZone,
+		MCPToken:                getEnv("MCP_TOKEN", ""),
 		BotNetworks:             getEnv("BOT_NETWORKS", ""),
 		Port:                    getEnv("PORT", "8080"),
 		DatabaseURL:             getEnv("DATABASE_URL", ""),

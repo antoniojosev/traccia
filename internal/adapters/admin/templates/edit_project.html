@@ -2,7 +2,7 @@
 {{template "header" .}}
 {{template "nav" .}}
 <main class="narrow">
-  <a href="/admin" class="link-button">← Volver a proyectos</a>
+  <a href="/admin/projects" class="link-button">← Volver a proyectos</a>
   <h1>Editar proyecto</h1>
   {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
   <form method="post" action="/admin/projects/{{.ID}}/edit">

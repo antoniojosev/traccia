@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/antoniojosev/traccia/internal/domain"
+	"github.com/antoniojosev/traccia/internal/ports"
 )
 
 type fakeProjectRepo struct {
@@ -162,4 +163,19 @@ func (fakePasswordHasher) Hash(plain string) (string, error) {
 
 func (fakePasswordHasher) Verify(hash, plain string) bool {
 	return hash == "hashed:"+plain
+}
+
+// fakeOverview lists every known project with fixed numbers.
+type fakeOverview struct {
+	ports.EventRepository
+	projects *fakeProjectRepo
+}
+
+func (f fakeOverview) Overview(ctx context.Context, _ domain.StatsFilter) ([]domain.SiteSummary, error) {
+	projects, err := f.projects.List(ctx)
+	var out []domain.SiteSummary
+	for _, p := range projects {
+		out = append(out, domain.SiteSummary{ProjectID: p.ID, Name: p.Name, Visitors: 5, PreviousVisitors: 8, Pageviews: 12})
+	}
+	return out, err
 }

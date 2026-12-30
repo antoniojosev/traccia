@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/antoniojosev/traccia/internal/adapters/admin"
 	"github.com/antoniojosev/traccia/internal/adapters/ratelimit"
@@ -30,7 +31,7 @@ func newTestHandlerWithLoginLimit(t *testing.T, loginRateLimitPerMinute int) (ht
 	dashboardSessions := session.New("shared-secret", "traccia_session", "/dashboard")
 
 	handler := admin.NewHandler(admin.Deps{
-		Sessions:              session.New("shared-secret", "traccia_admin_session", "/admin"),
+		Sessions:              session.New("shared-secret", "traccia_admin", "/"),
 		RegisterAdminUser:     usecase.NewRegisterAdminUser(adminUsers, fakePasswordHasher{}),
 		AuthenticateAdminUser: usecase.NewAuthenticateAdminUser(adminUsers, fakePasswordHasher{}),
 		NeedsSetup:            usecase.NewNeedsAdminSetup(adminUsers),
@@ -44,6 +45,7 @@ func newTestHandlerWithLoginLimit(t *testing.T, loginRateLimitPerMinute int) (ht
 		ListAdminUsers:        usecase.NewListAdminUsers(adminUsers),
 		GetAdminUser:          usecase.NewGetAdminUser(adminUsers),
 		DeleteAdminUser:       usecase.NewDeleteAdminUser(adminUsers),
+		GetOverview:           usecase.NewGetOverview(fakeOverview{projects: projects}, time.UTC),
 		DashboardSessions:     dashboardSessions,
 		LoginLimiter:          ratelimit.New(loginRateLimitPerMinute),
 	})
@@ -207,7 +209,7 @@ func TestAdmin_ListsProjectsAfterLogin(t *testing.T) {
 	}
 
 	cookie := adminLoginCookie(t, handler)
-	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/projects", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -225,7 +227,7 @@ func TestAdmin_ListShowsEmptyStateWithNoProjects(t *testing.T) {
 	seedAdminUser(t, adminUsers)
 	cookie := adminLoginCookie(t, handler)
 
-	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/projects", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -497,7 +499,7 @@ func TestAdmin_DeleteSubmitRemovesProjectAndRedirects(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/projects" {
 		t.Fatalf("expected redirect to /admin, got %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 
@@ -608,7 +610,7 @@ func TestAdmin_EditProjectSubmitUpdatesNameAndDomain(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin" {
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/projects" {
 		t.Fatalf("expected redirect to /admin, got %d %q: %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 

@@ -34,6 +34,7 @@ type Deps struct {
 	ListAdminUsers        *usecase.ListAdminUsers
 	GetAdminUser          *usecase.GetAdminUser
 	DeleteAdminUser       *usecase.DeleteAdminUser
+	GetOverview           *usecase.GetOverview
 	// DashboardSessions mints a dashboard login session directly — an
 	// admin account already carries more trust than any single project's
 	// API key (which this panel never handles in plaintext anyway), so
@@ -53,7 +54,8 @@ func NewHandler(deps Deps) http.Handler {
 	mux.HandleFunc("GET /admin/login", handleLoginPage(deps, tmpl))
 	mux.HandleFunc("POST /admin/login", withLoginRateLimit(deps.LoginLimiter, handleLoginSubmit(deps, tmpl)))
 	mux.HandleFunc("POST /admin/logout", handleLogout(deps))
-	mux.HandleFunc("GET /admin", requireAdminSession(deps, handleProjectsList(deps, tmpl)))
+	mux.HandleFunc("GET /admin", requireAdminSession(deps, handleOverview(deps, tmpl)))
+	mux.HandleFunc("GET /admin/projects", requireAdminSession(deps, handleProjectsList(deps, tmpl)))
 	mux.HandleFunc("GET /admin/projects/new", requireAdminSession(deps, handleNewProjectPage(tmpl)))
 	mux.HandleFunc("POST /admin/projects/new", requireAdminSession(deps, handleNewProjectSubmit(deps, tmpl)))
 	mux.HandleFunc("POST /admin/projects/{id}/view", requireAdminSession(deps, handleViewProject(deps)))
@@ -347,7 +349,7 @@ func handleDeleteSubmit(deps Deps) http.HandlerFunc {
 			httperr.Internal(w, err)
 			return
 		}
-		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/projects", http.StatusSeeOther)
 	}
 }
 
@@ -396,7 +398,7 @@ func handleEditProjectSubmit(deps Deps, tmpl *template.Template) http.HandlerFun
 			return
 		}
 
-		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/projects", http.StatusSeeOther)
 	}
 }
 

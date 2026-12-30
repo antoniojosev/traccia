@@ -1,0 +1,39 @@
+{{define "admin-overview-page"}}
+{{template "header" .}}
+{{template "nav" .}}
+<main>
+  <div class="page-header">
+    <h1>Todos los sitios</h1>
+    <nav class="ranges" aria-label="Período">
+      <a href="/admin?range=1" {{if eq .Days 1}}aria-current="page"{{end}}>Hoy</a>
+      <a href="/admin?range=7" {{if eq .Days 7}}aria-current="page"{{end}}>7 días</a>
+      <a href="/admin?range=30" {{if eq .Days 30}}aria-current="page"{{end}}>30 días</a>
+      <a href="/admin?range=90" {{if eq .Days 90}}aria-current="page"{{end}}>90 días</a>
+    </nav>
+  </div>
+  {{if .Sites}}
+  <p class="muted">{{.Visitors}} visitantes y {{.Pageviews}} vistas en total, sin contar bots.</p>
+  <table class="sites">
+    <thead>
+      <tr><th scope="col">Sitio</th><th scope="col">Visitantes</th><th scope="col">Cambio</th><th scope="col">Vistas</th><th scope="col">Errores</th><th scope="col">Bots</th><th scope="col">Última visita</th></tr>
+    </thead>
+    <tbody>
+      {{range .Sites}}
+      <tr>
+        <td class="site"><form method="post" action="/admin/projects/{{.ProjectID}}/view"><button type="submit" class="site-link">{{.Name}}</button></form></td>
+        <td data-label="Visitantes"><strong>{{.Visitors}}</strong></td>
+        <td data-label="Cambio" class="{{.Trend}}">{{.Change}}</td>
+        <td data-label="Vistas">{{.Pageviews}}</td>
+        <td data-label="Errores"{{if .Errors}} class="down"{{end}}>{{.Errors}}</td>
+        <td data-label="Bots" class="muted">{{.Bots}}</td>
+        <td data-label="Última visita" class="muted">{{.Last}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">Todavía no hay sitios. <a href="/admin/projects/new">Crear el primero</a>.</p>
+  {{end}}
+</main>
+{{template "footer" .}}
+{{end}}

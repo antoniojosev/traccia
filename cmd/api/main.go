@@ -19,6 +19,7 @@ import (
 	"github.com/antoniojosev/traccia/internal/adapters/dashboard"
 	"github.com/antoniojosev/traccia/internal/adapters/geoip"
 	"github.com/antoniojosev/traccia/internal/adapters/httpapi"
+	"github.com/antoniojosev/traccia/internal/adapters/mcp"
 	"github.com/antoniojosev/traccia/internal/adapters/password"
 	"github.com/antoniojosev/traccia/internal/adapters/plugins"
 	"github.com/antoniojosev/traccia/internal/adapters/postgres"
@@ -123,6 +124,7 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	gate := usecase.NewProjectGate(projects)
 	auth := usecase.NewAuthenticateProject(projects, keyHasher)
 	getStats := usecase.NewGetStats(events)
+	getOverview := usecase.NewGetOverview(events, cfg.TimeZone)
 	trackEvent := usecase.NewTrackEvent(events, uaParser, geoResolver, gate)
 	trackEvent.Bots = bots
 	trackEvent.VisitorSecret = []byte(cfg.SessionSecret)
@@ -180,6 +182,7 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		ListAdminUsers:        usecase.NewListAdminUsers(adminUsers),
 		GetAdminUser:          getAdminUser,
 		DeleteAdminUser:       usecase.NewDeleteAdminUser(adminUsers),
+		GetOverview:           getOverview,
 		DashboardSessions:     dashboardSessions,
 		LoginLimiter:          ratelimit.New(cfg.LoginRateLimitPerMinute),
 	})
@@ -193,6 +196,14 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	mux.Handle("/dashboard/", panel(dashboardHandler))
 	mux.Handle("/admin", panel(adminHandler))
 	mux.Handle("/admin/", panel(adminHandler))
+	mux.Handle("/mcp", mcp.NewHandler(mcp.Deps{
+		Token:        cfg.MCPToken,
+		Overview:     getOverview,
+		Stats:        getStats,
+		Samples:      usecase.NewGetEventSamples(events),
+		ListProjects: usecase.NewListProjects(projects),
+		Location:     cfg.TimeZone,
+	}))
 	mux.Handle("/", apiRouter)
 
 	return mux, nil

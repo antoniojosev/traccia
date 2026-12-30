@@ -140,3 +140,7 @@ func testGate() *usecase.ProjectGate {
 func (f *fakeEventRepo) Totals(context.Context, domain.StatsFilter) (domain.Totals, error) {
 	return domain.Totals{TotalEvents: int64(len(f.saved))}, nil
 }
+
+func (f *fakeEventRepo) Overview(context.Context, domain.StatsFilter) ([]domain.SiteSummary, error) {
+	return nil, nil
+}

@@ -108,3 +108,17 @@ type Stats struct {
 	CustomEventNames []NameCount       `json:"custom_event_names"`
 	ErrorEventNames  []NameCount       `json:"error_event_names"`
 }
+
+// SiteSummary is one project's row in the overview of all of them. Bots are
+// left out of every number except Bots itself.
+type SiteSummary struct {
+	ProjectID        string     `json:"project_id"`
+	Name             string     `json:"name"`
+	Domain           string     `json:"domain"`
+	Visitors         int64      `json:"visitors"`
+	PreviousVisitors int64      `json:"previous_visitors"`
+	Pageviews        int64      `json:"pageviews"`
+	Errors           int64      `json:"errors"`
+	Bots             int64      `json:"bot_pageviews"`
+	LastVisit        *time.Time `json:"last_visit"` // nil: never visited
+}
