@@ -43,8 +43,8 @@ docker compose up -d
 Don't want to build? Every tagged release ships prebuilt binaries
 (linux/darwin, amd64/arm64) on the [Releases](https://github.com/antoniojosev/traccia/releases)
 page and a multi-arch image at `ghcr.io/antoniojosev/traccia`. The bare
-binary only needs `DATABASE_URL` pointing at a Postgres where
-`migrations/*.sql` has been applied (the SQL ships inside the tarball).
+binary only needs `DATABASE_URL` pointing at a Postgres database; it creates
+and updates its own tables at boot.
 
 Create a project at `http://localhost:8080/admin` — the first visit walks
 you through creating your own admin account (username + password, not
@@ -69,7 +69,18 @@ response above (this ID is public by design — see [Security model](#security-m
 
 Pageviews are tracked automatically — one per distinct path, so SPA
 routers that call `history.replaceState` on every navigation don't
-double-count. Add `data-errors="true"` to the tag to also report uncaught
+double-count. Give the project its domain when you create it: events sent
+from anywhere else (localhost, preview deploys) are then refused. Several
+domains go separated by commas; subdomains are included.
+
+To leave your own visits out, open your site once with `?traccia=off` in
+each browser you use (`?traccia=on` undoes it).
+
+To know which post or video brought people, tag the links you share:
+`https://example.com/?utm_source=instagram&utm_campaign=launch`. They show up
+under campaigns; `?ref=name` works as a shorthand for the source.
+
+Add `data-errors="true"` to the tag to also report uncaught
 exceptions and unhandled promise rejections as `error` events (message,
 stack, source, line; capped at 10 per page load). Vendoring `t.js` into
 your own `/public`? Point `data-host` at your Traccia origin. For custom
@@ -112,13 +123,26 @@ Server-rendered (HTMX + Go templates, no frontend build step) and embedded
 in the binary via `embed.FS` — same "one binary" story as the tracking
 script. Log in with a project's API key at `/dashboard` to see:
 
-- Total events / unique visitors and a visits-over-time chart (uPlot,
-  vendored, no CDN)
-- Top pages, referrers, device types, browsers, operating systems
+- Visitors, pageviews, sessions and bounce rate against the previous period,
+  and pageviews per day — or per hour, for today (uPlot, vendored, no CDN)
+- Top pages, traffic sources, campaigns, countries, device types, browsers
+  and operating systems. Sources and campaigns count visitors, not pages
 - Custom events and errors, grouped by name, with a drill-down into the
   last 50 occurrences of any one of them (including full metadata)
 - Toggles for the same `exclude_named`/`include_bots` filters the API
   supports
+
+Days start at midnight in `TIMEZONE` (an IANA name such as
+`America/Caracas`; UTC by default).
+
+### What counts as a bot
+
+Crawlers, headless browsers and HTTP libraries by user agent; browsers that
+admit being automated (`navigator.webdriver`); and Google's crawl range,
+because Googlebot also renders pages as plain Chrome. Add networks of your
+own — say, the ones your host takes deployment screenshots from — with
+`BOT_NETWORKS=203.0.113.0/24,2001:db8::/32`. Bots are stored and hidden, not
+discarded.
 
 Sessions are signed cookies (`SESSION_SECRET`, falls back to one derived
 from `ADMIN_TOKEN` if unset — set your own for production) — there's no
@@ -142,6 +166,8 @@ a normal login, and there's no open registration — the setup form itself
 redirects to login once an account exists, so it can't be used to add a
 second one.
 
+- **Compare every site at once** — the first screen: visitors against the
+  previous period, pageviews, errors, bots and last visit
 - **List** every project (name, domain, ID, created date)
 - **Create** a new one, with the same one-time API key reveal as the API
 - **Delete** one, with a confirmation step — irreversibly deletes its
@@ -160,6 +186,28 @@ was: the API's machine credential for scripting `POST /api/v1/projects`
 (used by `scripts/seed-demo.sh`, CI, whatever you automate). Pasting a
 64-character hex token into a browser login form never made much sense as
 a *human* login — now it doesn't have to.
+
+## Ask an AI assistant (MCP)
+
+Set `MCP_TOKEN` to a long random string and Traccia answers the
+[Model Context Protocol](https://modelcontextprotocol.io) at `/mcp`, with
+three read-only tools: `list_sites`, `site_stats` and `recent_events`. For
+Claude Code:
+
+```bash
+claude mcp add --transport http traccia https://your-traccia.com/mcp \
+  --header "Authorization: Bearer $MCP_TOKEN"
+```
+
+The token reads every project, so treat it like the admin password. Without
+it the endpoint doesn't exist.
+
+## Weekly summary and error alerts
+
+With a channel configured, Traccia sends a summary of every site on Mondays
+at 8:00 and, at most once an hour, the errors a site hadn't had in the past
+week. Either set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, or
+`NOTIFY_WEBHOOK_URL` for anything that accepts `{"text": "..."}` (Slack).
 
 ## Plugins
 
@@ -199,6 +247,20 @@ Full API reference, limitations (a ~100ms time budget per `onEvent` call,
 sequential execution per plugin, why a plugin error keeps the event
 instead of dropping it) and working examples: [`docs/plugins.md`](docs/plugins.md).
 
+## Privacy
+
+- One first-party cookie holding a random ID, for 13 months. No
+  fingerprinting, nothing shared across sites.
+- Browsers sending Global Privacy Control or Do Not Track get no cookie.
+  Neither does anyone if you add `data-cookieless="true"` to the tag. Those
+  visits are told apart by a keyed hash that changes every day and can't be
+  linked across days or projects.
+- IP addresses lose their last octet (80 bits for IPv6) before being stored.
+- Referrers lose their query string.
+- `RETENTION_DAYS=365` deletes older events daily. Off by default.
+
+Whether you need a consent banner depends on your visitors' jurisdiction.
+
 ## Security model
 
 Three trust levels, each gating something different:
@@ -208,8 +270,10 @@ Three trust levels, each gating something different:
   secret — anyone who can read your page source can already send it fake
   events, the same tradeoff Google Analytics, Plausible and Umami all make.
   A per-IP rate limit on `/api/v1/track` and `/api/v1/identify` (in-memory,
-  single-node — see `RATE_LIMIT_PER_MINUTE`, default 120/min) is the real
-  defense here, not secrecy.
+  single-node — see `RATE_LIMIT_PER_MINUTE`, default 120/min) and a 64 KB
+  body limit are the real defense here, not secrecy. Matching the `Origin`
+  header against the project's domain keeps accidental traffic out; outside
+  a browser it can be forged.
 - **`api_key`** (shown once on project creation): gates *reading* that one
   project's aggregated stats. It never appears in client-side code.
 - **Admin account** (username + password, see [Admin panel](#admin-panel)):
@@ -245,8 +309,8 @@ Both wrap `docker compose exec`, so run them from a shell where the stack
 is up (`docker compose up -d`). `pg_dump`'s custom format (`-Fc`) is used,
 which is compressed and safe to restore into a different Postgres version
 than the one that produced it. There's no automated schedule — cron your
-own call to `make backup` (or `scripts/backup.sh` directly) if you want
-one; this project deliberately runs no background jobs of its own.
+own call to `make backup` (or `scripts/backup.sh` directly) if you want one.
+
 
 ## Deploying to production
 
@@ -268,9 +332,9 @@ On [Dokploy](https://dokploy.com): create a **Compose** service pointing
 at this repo with `docker-compose.prod.yml` as the compose path, set the
 three variables in the Environment tab, then add a domain routing to the
 `traccia` service on port `8080` (the compose file already joins the
-external `dokploy-network` so Traefik can reach it). Migrations run
-automatically on the first boot of a fresh database volume — nothing to
-execute by hand.
+external `dokploy-network` so Traefik can reach it). Pending migrations are
+applied at every boot, including on databases created before Traccia did
+this itself — back up before upgrading.
 
 On a plain VPS without Dokploy: remove the `dokploy-network` block and put
 your own reverse proxy (Caddy, nginx) in front of the `traccia` service.
@@ -286,6 +350,8 @@ Postgres or HTTP. Everything they depend on is an interface in
 | `EventRepository` | Postgres | ClickHouse, SQLite |
 | `UserAgentParser` | small heuristic parser | a full regex-database parser |
 | `GeoResolver` | no-op, or MaxMind if `GEOIP_DB_PATH` is set | IP2Location, a paid geo API |
+| `BotDetector` | Google's crawl range plus `BOT_NETWORKS` | a commercial IP list |
+| `Notifier` | Telegram or a webhook | email |
 | `APIKeyHasher` | SHA-256 | — |
 | `PasswordHasher` | bcrypt | — |
 
@@ -294,6 +360,8 @@ Postgres or HTTP. Everything they depend on is an interface in
 a free MaxMind account and its license doesn't permit redistribution):
 download your own and point `GEOIP_DB_PATH` at it. Unset or a bad path
 falls back to the no-op resolver with a warning, never a boot failure.
+[DB-IP Lite](https://db-ip.com/db/lite.php) works too and needs no account
+(CC BY 4.0 — the dashboard shows the required credit).
 
 ```
 cmd/api          entrypoint, wiring
@@ -312,12 +380,14 @@ internal/
     webui        design system shared by dashboard + admin, served at /assets/
     dashboard    embedded HTMX dashboard (templates, static, sessions)
     admin        embedded HTMX admin panel — accounts, projects, jump to dashboard
+    mcp          read-only statistics for AI assistants
+    notify       Telegram and webhook messages
+    botnet       bots recognized by network
     session      shared HMAC-signed cookie sessions (dashboard + admin)
     plugins      goja plugin runtime + EventRepository decorator
 sdk/js           tracking script — plain <script> tag or npm package,
                  same file, embedded into the Go binary and served at /t.js
-migrations       plain SQL, applied by Postgres' docker-entrypoint-initdb.d
-                 on first boot (nothing runs automatically after that)
+migrations       plain SQL, embedded and applied at boot
 docs/plugins.md  plugin API reference and limitations
 plugins-examples reference plugin scripts (not loaded automatically —
                  copy into PLUGINS_DIR to try one)

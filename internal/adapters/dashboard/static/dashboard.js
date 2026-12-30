@@ -31,7 +31,10 @@
         tzDate: function (seconds) { return uPlot.tzDate(new Date(seconds * 1000), zone); },
         scales: { y: { range: function (u, min, max) { return [0, Math.max(max, 4)]; } } },
         axes: [
-          Object.assign({ values: function (u, ticks) { return ticks.map(format); } }, axis),
+          Object.assign({
+            incrs: (hourly ? [1, 2, 3, 4, 6, 12] : [24, 48, 72, 168, 336, 720]).map(function (h) { return h * 3600; }),
+            values: function (u, ticks) { return ticks.map(format); },
+          }, axis),
           Object.assign({ incrs: [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 5000, 10000] }, axis),
         ],
         series: [

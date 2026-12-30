@@ -131,3 +131,40 @@ func TestStats_SourcesCountVisitorsNotPages(t *testing.T) {
 		t.Errorf("countries %+v", stats.Countries)
 	}
 }
+
+func TestMaintenance(t *testing.T) {
+	pool := setupTestPool(t)
+	ctx := context.Background()
+	repo := postgres.NewEventRepository(pool)
+	project := createTestProject(t, ctx, postgres.NewProjectRepository(pool))
+	hour := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	fails := func(name string) func(*domain.Event) {
+		return func(e *domain.Event) {
+			e.Type, e.Name, e.Metadata = domain.EventTypeError, name, map[string]any{"message": "boom"}
+		}
+	}
+	save(t, repo, project.ID, uuid.NewString(), hour.AddDate(0, 0, -2), fails("known"))
+	save(t, repo, project.ID, uuid.NewString(), hour.Add(time.Minute), fails("known"))
+	save(t, repo, project.ID, uuid.NewString(), hour.Add(time.Minute), fails("fresh"))
+
+	found, err := repo.NewErrors(ctx, hour, hour.Add(time.Hour))
+	if err != nil || len(found) != 1 || found[0] != (domain.SiteError{Site: project.Name, Name: "fresh", Count: 1, Path: "/", Message: "boom"}) {
+		t.Errorf("got %+v, error %v", found, err)
+	}
+	if n, err := repo.DeleteBefore(ctx, hour); err != nil || n != 1 {
+		t.Errorf("deleted %d, error %v", n, err)
+	}
+
+	log := postgres.NewNotificationLog(pool)
+	for i, want := range []bool{true, false} {
+		if got, err := log.Claim(ctx, "k"); err != nil || got != want {
+			t.Errorf("claim %d: %v, error %v", i, got, err)
+		}
+	}
+	if err := log.Release(ctx, "k"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := log.Claim(ctx, "k"); !got {
+		t.Error("a released key should be claimable")
+	}
+}

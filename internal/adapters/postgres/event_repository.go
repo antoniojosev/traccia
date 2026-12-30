@@ -192,7 +192,7 @@ func (r *EventRepository) campaigns(ctx context.Context, f domain.StatsFilter, e
 	})
 }
 
-// groupBy runs the "group events by <column>, count, top 10" shape shared
+// groupBy runs the "group pageviews by <column>, count, top 10" shape shared
 // by the device/browser/OS breakdowns, which differ only in which column
 // and non-empty predicate they use. column and nonEmptyPredicate are always
 // fixed string literals supplied by this package, never user input, so
@@ -201,7 +201,7 @@ func (r *EventRepository) groupBy(ctx context.Context, f domain.StatsFilter, exc
 	query := `
 		SELECT ` + column + `, COUNT(*) AS c
 		FROM events e
-		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND ` + nonEmptyPredicate + exclude + `
+		WHERE e.project_id = $1 AND e.created_at >= $2 AND e.created_at < $3 AND e.event_type = 'pageview' AND ` + nonEmptyPredicate + exclude + `
 		GROUP BY ` + column + `
 		ORDER BY c DESC
 		LIMIT 10

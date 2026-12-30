@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/antoniojosev/traccia/internal/domain"
 )
@@ -92,4 +93,22 @@ type AdminUserRepository interface {
 type PasswordHasher interface {
 	Hash(plain string) (string, error)
 	Verify(hash, plain string) bool
+}
+
+// EventMaintenance is what periodic jobs need from the event store.
+type EventMaintenance interface {
+	NewErrors(ctx context.Context, since, until time.Time) ([]domain.SiteError, error)
+	DeleteBefore(ctx context.Context, cutoff time.Time) (int64, error)
+}
+
+// NotificationLog makes sure each periodic job runs once. Claim reports
+// whether the caller is the first to ask for key.
+type NotificationLog interface {
+	Claim(ctx context.Context, key string) (bool, error)
+	Release(ctx context.Context, key string) error
+}
+
+// Notifier delivers a short plain-text message to whoever runs Traccia.
+type Notifier interface {
+	Notify(ctx context.Context, text string) error
 }

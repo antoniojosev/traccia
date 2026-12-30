@@ -8,7 +8,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/traccia.js"), "utf8");
 
-function visit({ url = "https://a.com/", referrer = "", cookie = "", storage = {}, navigator = {}, attrs = {}, storageBlocked = false } = {}) {
+function visit({ url = "https://a.com/", referrer = "", cookie = "", storage = {}, navigator = {}, attrs = {}, storageBlocked = false, readyState = "complete" } = {}) {
   const sent = [];
   const alerts = [];
   const cookies = [];
@@ -17,7 +17,7 @@ function visit({ url = "https://a.com/", referrer = "", cookie = "", storage = {
   const move = (_s, _t, to) => { if (to) location.href = new URL(to, location.href).href; };
   const attributes = { "data-project": "p", ...attrs };
   const document = {
-    readyState: "complete",
+    readyState,
     referrer,
     currentScript: { src: "https://t.example/t.js", getAttribute: (n) => attributes[n] ?? null },
     addEventListener: (type, fn) => { listeners[type] = fn; },
@@ -132,4 +132,14 @@ test("stays off without a project", () => {
   const { sent, traccia } = visit({ attrs: { "data-project": "" } });
   assert.equal(sent.length, 0);
   assert.equal(traccia, undefined);
+});
+
+test("keeps the campaign when a router rewrites the URL before the page loads", () => {
+  const { sent, history, listeners } = visit({ url: "https://a.com/?utm_source=tiktok", readyState: "loading" });
+  assert.equal(sent.length, 0);
+  history.replaceState(null, "", "/es");
+  listeners.DOMContentLoaded();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].body.path, "/es");
+  assert.equal(sent[0].body.utm.source, "tiktok");
 });

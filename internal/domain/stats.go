@@ -122,3 +122,12 @@ type SiteSummary struct {
 	Bots             int64      `json:"bot_pageviews"`
 	LastVisit        *time.Time `json:"last_visit"` // nil: never visited
 }
+
+// SiteError is an error a site started having.
+type SiteError struct {
+	Site    string
+	Name    string
+	Count   int64
+	Path    string
+	Message string
+}

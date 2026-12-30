@@ -39,6 +39,12 @@ type Config struct {
 	BotNetworks string
 	// MCPToken lets AI assistants read statistics at /mcp. Empty disables it.
 	MCPToken string
+	// Where the weekly summary and new-error alerts go. Both empty: nowhere.
+	NotifyWebhookURL string
+	TelegramBotToken string
+	TelegramChatID   string
+	// RetentionDays deletes older events once a day. Zero keeps them all.
+	RetentionDays int
 }
 
 func Load() (Config, error) {
@@ -49,6 +55,10 @@ func Load() (Config, error) {
 	return Config{
 		TimeZone:                timeZone,
 		MCPToken:                getEnv("MCP_TOKEN", ""),
+		NotifyWebhookURL:        getEnv("NOTIFY_WEBHOOK_URL", ""),
+		TelegramBotToken:        getEnv("TELEGRAM_BOT_TOKEN", ""),
+		TelegramChatID:          getEnv("TELEGRAM_CHAT_ID", ""),
+		RetentionDays:           getEnvInt("RETENTION_DAYS", 0),
 		BotNetworks:             getEnv("BOT_NETWORKS", ""),
 		Port:                    getEnv("PORT", "8080"),
 		DatabaseURL:             getEnv("DATABASE_URL", ""),

@@ -16,7 +16,7 @@
         <option value="{{.ID}}" {{if eq .ID $.CurrentProjectID}}selected{{end}}>{{.Name}}</option>
         {{end}}
       </select>
-      <button type="submit" class="link-button">Ir</button>
+      <noscript><button type="submit" class="link-button">Ir</button></noscript>
     </form>
     {{end}}
     <form method="post" action="/dashboard/logout"><button class="link-button" type="submit">Cerrar sesión</button></form>
@@ -74,25 +74,25 @@
     </tbody></table>
   </section>
   <section>
-    <h2>Países</h2>
+    <h2>Países · vistas</h2>
     <table><tbody>
       {{range .Stats.Countries}}<tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
     </tbody></table>
   </section>
   <section>
-    <h2>Dispositivos</h2>
+    <h2>Dispositivos · vistas</h2>
     <table><tbody>
       {{range .Stats.DeviceTypes}}<tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
     </tbody></table>
   </section>
   <section>
-    <h2>Navegadores</h2>
+    <h2>Navegadores · vistas</h2>
     <table><tbody>
       {{range .Stats.Browsers}}<tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
     </tbody></table>
   </section>
   <section>
-    <h2>Sistemas operativos</h2>
+    <h2>Sistemas · vistas</h2>
     <table><tbody>
       {{range .Stats.OperatingSystems}}<tr><td>{{.Name}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2" class="muted">Sin datos</td></tr>{{end}}
     </tbody></table>

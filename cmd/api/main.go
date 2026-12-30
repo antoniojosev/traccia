@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/antoniojosev/traccia/internal/adapters/admin"
 	"github.com/antoniojosev/traccia/internal/adapters/apikey"
@@ -20,6 +21,7 @@ import (
 	"github.com/antoniojosev/traccia/internal/adapters/geoip"
 	"github.com/antoniojosev/traccia/internal/adapters/httpapi"
 	"github.com/antoniojosev/traccia/internal/adapters/mcp"
+	"github.com/antoniojosev/traccia/internal/adapters/notify"
 	"github.com/antoniojosev/traccia/internal/adapters/password"
 	"github.com/antoniojosev/traccia/internal/adapters/plugins"
 	"github.com/antoniojosev/traccia/internal/adapters/postgres"
@@ -84,6 +86,8 @@ func main() {
 		slog.Error("starting", "error", err)
 		os.Exit(1)
 	}
+
+	go runJobs(ctx, cfg, pool)
 
 	slog.Info("traccia listening", "port", cfg.Port)
 	if err := serve(ctx, newServer(":"+cfg.Port, handler)); err != nil {
@@ -207,6 +211,29 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	mux.Handle("/", apiRouter)
 
 	return mux, nil
+}
+
+// runJobs ticks until ctx is cancelled — see usecase.RunJobs for what runs.
+func runJobs(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) {
+	events := postgres.NewEventRepository(pool)
+	jobs := &usecase.RunJobs{
+		Overview:      usecase.NewGetOverview(events, cfg.TimeZone),
+		Events:        events,
+		Log:           postgres.NewNotificationLog(pool),
+		Notifier:      notify.New(cfg.NotifyWebhookURL, cfg.TelegramBotToken, cfg.TelegramChatID),
+		Location:      cfg.TimeZone,
+		RetentionDays: cfg.RetentionDays,
+	}
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		jobs.Execute(ctx, time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // loadGeoResolver returns a MaxMind-backed resolver if GEOIP_DB_PATH is

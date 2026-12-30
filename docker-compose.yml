@@ -30,6 +30,13 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
       PLUGINS_DIR: /app/plugins
+      TIMEZONE: ${TIMEZONE:-UTC}
+      BOT_NETWORKS: ${BOT_NETWORKS:-}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      NOTIFY_WEBHOOK_URL: ${NOTIFY_WEBHOOK_URL:-}
+      RETENTION_DAYS: ${RETENTION_DAYS:-0}
     volumes:
       - ./plugins:/app/plugins
     ports:

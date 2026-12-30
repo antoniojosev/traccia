@@ -33,6 +33,14 @@
   // stay off for any tag loaded without `defer` or with `async`.
   var scriptConfig = currentScriptConfig();
 
+  // Same moment for the same reason: a router may rewrite the URL, dropping
+  // the campaign tags, before init() runs.
+  var landing = {
+    choice: new URLSearchParams(window.location.search).get("traccia"),
+    referrer: hostOf(document.referrer) === window.location.host ? "" : document.referrer,
+    utm: readCampaign(),
+  };
+
   function currentScriptConfig() {
     var script = document.currentScript;
     if (!script) return null;
@@ -83,7 +91,7 @@
   }
 
   function applyOptOutLink() {
-    var choice = new URLSearchParams(window.location.search).get("traccia");
+    var choice = landing.choice;
     if (choice !== "off" && choice !== "on") return;
     var message;
     try {
@@ -199,13 +207,7 @@
   Traccia.prototype._trackPageview = function () {
     var path = window.location.pathname;
     if (path === this._lastPath) return;
-    var arrival;
-    if (this._lastPath === null) {
-      arrival = {
-        referrer: hostOf(document.referrer) === window.location.host ? "" : document.referrer,
-        utm: readCampaign(),
-      };
-    }
+    var arrival = this._lastPath === null ? landing : undefined;
     this._lastPath = path;
     this._event("pageview", "", null, arrival);
   };

@@ -303,3 +303,13 @@ form button.site-link[type="submit"]:hover { text-decoration: underline; }
 }
 
 .scroll { overflow-x: auto; }
+
+/* A quiet action stays quiet when it submits a form. */
+form button.link-button[type="submit"] {
+  width: auto;
+  padding: 6px 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+}
+form button.link-button[type="submit"]:hover { color: var(--text); opacity: 1; }
