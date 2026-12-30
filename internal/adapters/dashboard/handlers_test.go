@@ -151,7 +151,7 @@ func TestDashboard_LoginSucceedsAndOverviewRenders(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "Eventos totales") {
+	if !strings.Contains(rec.Body.String(), "Visitantes") {
 		t.Errorf("expected overview page content, got: %s", rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "<html") {
@@ -175,7 +175,7 @@ func TestDashboard_HTMXRequestGetsFragmentOnly(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "<html") {
 		t.Errorf("expected a fragment (no <html>) for an htmx request, got: %s", rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "Eventos totales") {
+	if !strings.Contains(rec.Body.String(), "Visitantes") {
 		t.Errorf("expected fragment to still contain the stats content")
 	}
 }
@@ -313,7 +313,7 @@ func TestDashboard_OverviewHidesSwitcherWithoutAdminSession(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if strings.Contains(rec.Body.String(), "Second Site") {
+	if strings.Contains(rec.Body.String(), `class="switcher"`) {
 		t.Errorf("expected the switcher to stay hidden without an admin session, got: %s", rec.Body.String())
 	}
 }

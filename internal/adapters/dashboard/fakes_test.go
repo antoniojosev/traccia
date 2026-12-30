@@ -22,7 +22,7 @@ func (f *fakeEventRepo) Save(_ context.Context, event domain.Event) error {
 
 func (f *fakeEventRepo) Stats(_ context.Context, _ domain.StatsFilter) (domain.Stats, error) {
 	return domain.Stats{
-		TotalEvents:    int64(len(f.saved)),
+		Totals:         domain.Totals{TotalEvents: int64(len(f.saved))},
 		VisitsOverTime: []domain.TimeseriesPoint{{Bucket: time.Now(), Count: int64(len(f.saved))}},
 	}, nil
 }
@@ -128,3 +128,7 @@ func (fakeAdminUsers) FindByUsername(context.Context, string) (domain.AdminUser,
 func (f fakeAdminUsers) Count(context.Context) (int, error)             { return len(f), nil }
 func (fakeAdminUsers) List(context.Context) ([]domain.AdminUser, error) { return nil, nil }
 func (fakeAdminUsers) Delete(context.Context, string) error             { return nil }
+
+func (f *fakeEventRepo) Totals(context.Context, domain.StatsFilter) (domain.Totals, error) {
+	return domain.Totals{TotalEvents: int64(len(f.saved))}, nil
+}

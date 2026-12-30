@@ -47,7 +47,7 @@ func TestEventRepository_SaveAndStats(t *testing.T) {
 
 	mustSave(domain.Event{
 		ProjectID: project.ID, VisitorID: visitorA, Type: domain.EventTypePageview,
-		Path: "/", Referrer: "https://google.com", CreatedAt: now,
+		Path: "/", ReferrerHost: "google.com", CreatedAt: now,
 	})
 	mustSave(domain.Event{
 		ProjectID: project.ID, VisitorID: visitorA, Type: domain.EventTypePageview,
@@ -73,14 +73,14 @@ func TestEventRepository_SaveAndStats(t *testing.T) {
 	if stats.UniqueVisitors != 2 {
 		t.Errorf("expected 2 unique visitors, got %d", stats.UniqueVisitors)
 	}
-	if len(stats.TopPaths) == 0 || stats.TopPaths[0].Path != "/" || stats.TopPaths[0].Count != 2 {
-		t.Errorf("expected top path '/' with count 2, got %+v", stats.TopPaths)
+	if len(stats.TopPaths) == 0 || stats.TopPaths[0].Count != 1 {
+		t.Errorf("expected one pageview per path, got %+v", stats.TopPaths)
 	}
-	if len(stats.TopReferrers) != 1 || stats.TopReferrers[0].Referrer != "https://google.com" {
+	if len(stats.TopReferrers) != 1 || stats.TopReferrers[0].Referrer != "google.com" {
 		t.Errorf("expected 1 referrer, got %+v", stats.TopReferrers)
 	}
-	if len(stats.VisitsOverTime) != 1 || stats.VisitsOverTime[0].Count != 3 {
-		t.Errorf("expected 1 bucket with 3 events, got %+v", stats.VisitsOverTime)
+	if len(stats.VisitsOverTime) == 0 || countPoints(stats.VisitsOverTime) != 2 {
+		t.Errorf("expected 2 pageviews over time, got %+v", stats.VisitsOverTime)
 	}
 }
 

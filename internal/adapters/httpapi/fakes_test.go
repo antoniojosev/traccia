@@ -21,7 +21,7 @@ func (f *fakeEventRepo) Save(_ context.Context, event domain.Event) error {
 }
 
 func (f *fakeEventRepo) Stats(_ context.Context, _ domain.StatsFilter) (domain.Stats, error) {
-	return domain.Stats{TotalEvents: int64(len(f.saved))}, nil
+	return domain.Stats{Totals: domain.Totals{TotalEvents: int64(len(f.saved))}}, nil
 }
 
 func (f *fakeEventRepo) RecentByName(_ context.Context, _ domain.StatsFilter, _ domain.EventType, _ string, _ int) ([]domain.EventDetail, error) {
@@ -139,4 +139,8 @@ func testGate() *usecase.ProjectGate {
 	projects := newFakeProjectRepo()
 	_ = projects.Create(context.Background(), domain.Project{ID: testProjectID, Domain: "example.com"})
 	return usecase.NewProjectGate(projects)
+}
+
+func (f *fakeEventRepo) Totals(context.Context, domain.StatsFilter) (domain.Totals, error) {
+	return domain.Totals{TotalEvents: int64(len(f.saved))}, nil
 }

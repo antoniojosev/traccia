@@ -136,3 +136,7 @@ func testGate() *usecase.ProjectGate {
 	_ = projects.Create(context.Background(), domain.Project{ID: testProjectID, Domain: "example.com"})
 	return usecase.NewProjectGate(projects)
 }
+
+func (f *fakeEventRepo) Totals(context.Context, domain.StatsFilter) (domain.Totals, error) {
+	return domain.Totals{TotalEvents: int64(len(f.saved))}, nil
+}

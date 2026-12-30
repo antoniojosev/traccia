@@ -28,7 +28,7 @@ func TestHandleStats_RejectsMissingKey(t *testing.T) {
 	_, _, projects := setupProject(t)
 	events := &fakeEventRepo{}
 	auth := usecase.NewAuthenticateProject(projects, fakeKeyHasher{})
-	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events))
+	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events), "UTC")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
 	rec := httptest.NewRecorder()
@@ -43,7 +43,7 @@ func TestHandleStats_RejectsWrongKey(t *testing.T) {
 	_, _, projects := setupProject(t)
 	events := &fakeEventRepo{}
 	auth := usecase.NewAuthenticateProject(projects, fakeKeyHasher{})
-	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events))
+	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events), "UTC")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
 	req.Header.Set("Authorization", "Bearer wrong-key")
@@ -59,7 +59,7 @@ func TestHandleStats_AcceptsCorrectKey(t *testing.T) {
 	_, apiKey, projects := setupProject(t)
 	events := &fakeEventRepo{}
 	auth := usecase.NewAuthenticateProject(projects, fakeKeyHasher{})
-	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events))
+	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events), "UTC")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
 	req.Header.Set("Authorization", "Bearer "+apiKey)
@@ -75,7 +75,7 @@ func TestHandleStats_AcceptsApiKeyHeaderAsFallback(t *testing.T) {
 	_, apiKey, projects := setupProject(t)
 	events := &fakeEventRepo{}
 	auth := usecase.NewAuthenticateProject(projects, fakeKeyHasher{})
-	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events))
+	handler := httpapi.HandleStats(auth, usecase.NewGetStats(events), "UTC")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/stats", nil)
 	req.Header.Set("Api-Key", apiKey)

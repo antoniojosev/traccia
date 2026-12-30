@@ -2,18 +2,18 @@ package httpapi
 
 import (
 	"encoding/json"
-	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"net/http"
 	"time"
 
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"github.com/antoniojosev/traccia/internal/usecase"
 )
 
-func HandleStats(auth *usecase.AuthenticateProject, stats *usecase.GetStats) http.HandlerFunc {
+func HandleStats(auth *usecase.AuthenticateProject, stats *usecase.GetStats, timeZone string) http.HandlerFunc {
 	return withProjectAuth(auth, func(w http.ResponseWriter, r *http.Request) {
 		project, _ := projectFromContext(r.Context())
 
-		in := usecase.GetStatsInput{ProjectID: project.ID}
+		in := usecase.GetStatsInput{ProjectID: project.ID, TimeZone: timeZone}
 		if since := r.URL.Query().Get("since"); since != "" {
 			if t, err := time.Parse(time.RFC3339, since); err == nil {
 				in.Since = t

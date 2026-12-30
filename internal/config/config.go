@@ -1,8 +1,13 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
+	"time"
+
+	// Bundled so TIMEZONE works on images without a zoneinfo directory.
+	_ "time/tzdata"
 )
 
 type Config struct {
@@ -26,10 +31,22 @@ type Config struct {
 	// — the database itself isn't bundled (needs a free MaxMind account
 	// and its license doesn't permit redistribution).
 	GeoIPDatabasePath string
+	// TimeZone is the IANA zone whose midnight separates one day from the
+	// next in every report. UTC by default.
+	TimeZone *time.Location
+	// BotNetworks lists extra CIDR networks, comma-separated, whose visits
+	// count as bots — e.g. the ones your host takes screenshots from.
+	BotNetworks string
 }
 
-func Load() Config {
+func Load() (Config, error) {
+	timeZone, err := time.LoadLocation(getEnv("TIMEZONE", "UTC"))
+	if err != nil {
+		return Config{}, fmt.Errorf("TIMEZONE: %w", err)
+	}
 	return Config{
+		TimeZone:                timeZone,
+		BotNetworks:             getEnv("BOT_NETWORKS", ""),
 		Port:                    getEnv("PORT", "8080"),
 		DatabaseURL:             getEnv("DATABASE_URL", ""),
 		AdminToken:              getEnv("ADMIN_TOKEN", ""),
@@ -38,7 +55,7 @@ func Load() Config {
 		SessionSecret:           getEnv("SESSION_SECRET", ""),
 		PluginsDir:              getEnv("PLUGINS_DIR", "./plugins"),
 		GeoIPDatabasePath:       getEnv("GEOIP_DB_PATH", ""),
-	}
+	}, nil
 }
 
 func getEnv(key, fallback string) string {

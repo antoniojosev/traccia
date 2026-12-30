@@ -88,7 +88,7 @@ pass "GET /dashboard without session -> 303 redirect to login"
 DASHBOARD_LOGIN_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -c /tmp/traccia-smoke-cookies.txt -X POST "$BASE_URL/dashboard/login" \
   --data-urlencode "api_key=$API_KEY")
 [ "$DASHBOARD_LOGIN_STATUS" = "303" ] || fail "expected 303 after dashboard login, got $DASHBOARD_LOGIN_STATUS"
-curl -sf -b /tmp/traccia-smoke-cookies.txt "$BASE_URL/dashboard" | grep -q "Eventos totales" || fail "dashboard did not render stats after login"
+curl -sf -b /tmp/traccia-smoke-cookies.txt "$BASE_URL/dashboard" | grep -q "Visitantes" || fail "dashboard did not render stats after login"
 rm -f /tmp/traccia-smoke-cookies.txt
 pass "dashboard login + overview render"
 
@@ -130,7 +130,7 @@ pass "admin creates project -> $ADMIN_PROJECT_ID"
 ADMIN_VIEW_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/traccia-smoke-admin-cookies.txt -c /tmp/traccia-smoke-admin-cookies.txt \
   -X POST "$BASE_URL/admin/projects/$ADMIN_PROJECT_ID/view")
 [ "$ADMIN_VIEW_STATUS" = "303" ] || fail "expected 303 from admin's view-dashboard action, got $ADMIN_VIEW_STATUS"
-curl -sf -b /tmp/traccia-smoke-admin-cookies.txt "$BASE_URL/dashboard" | grep -q "Eventos totales" || fail "dashboard did not render after admin's view-dashboard jump"
+curl -sf -b /tmp/traccia-smoke-admin-cookies.txt "$BASE_URL/dashboard" | grep -q "Visitantes" || fail "dashboard did not render after admin's view-dashboard jump"
 curl -sf -b /tmp/traccia-smoke-admin-cookies.txt "$BASE_URL/dashboard" | grep -q 'href="/admin"' || fail "dashboard did not show a link back to the admin panel"
 pass "admin 'ver dashboard' jump mints a working dashboard session, with a nav link back"
 

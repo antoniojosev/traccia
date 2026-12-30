@@ -52,6 +52,12 @@ type trackRequest struct {
 	Path      string         `json:"path"`
 	Referrer  string         `json:"referrer"`
 	Metadata  map[string]any `json:"metadata"`
+	Automated bool           `json:"automated"`
+	UTM       struct {
+		Source   string `json:"source"`
+		Medium   string `json:"medium"`
+		Campaign string `json:"campaign"`
+	} `json:"utm"`
 }
 
 // HandleTrack is identified by the public project_id in the payload, not a
@@ -78,6 +84,8 @@ func HandleTrack(track *usecase.TrackEvent) http.HandlerFunc {
 			IP:        ratelimit.ClientIP(r),
 			UserAgent: r.UserAgent(),
 			Metadata:  req.Metadata,
+			Automated: req.Automated,
+			Campaign:  domain.Campaign{Source: req.UTM.Source, Medium: req.UTM.Medium, Name: req.UTM.Campaign},
 			Origin:    r.Header.Get("Origin"),
 		})
 		if err != nil {

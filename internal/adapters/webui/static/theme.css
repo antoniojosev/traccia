@@ -258,3 +258,11 @@ tbody tr:hover { background: var(--surface-hover); }
     --accent-contrast: #06281b;
   }
 }
+
+@media (max-width: 560px) {
+  .topbar { flex-wrap: wrap; gap: 10px; padding: 12px 16px; }
+  .topbar-left { gap: 12px; }
+  .topbar-actions { flex-wrap: wrap; gap: 12px; }
+  main { padding: 16px; }
+  .page-header { flex-wrap: wrap; gap: 12px; }
+}

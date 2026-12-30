@@ -3,9 +3,9 @@ package httpapi
 import (
 	"crypto/subtle"
 	"encoding/json"
-	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"net/http"
 
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"github.com/antoniojosev/traccia/internal/usecase"
 )
 

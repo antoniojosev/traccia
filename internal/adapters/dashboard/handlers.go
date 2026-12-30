@@ -3,11 +3,12 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
-	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"github.com/antoniojosev/traccia/internal/adapters/ratelimit"
 	"github.com/antoniojosev/traccia/internal/adapters/session"
 	"github.com/antoniojosev/traccia/internal/domain"
@@ -45,6 +46,17 @@ type Deps struct {
 	// GetAdminUser confirms the admin session's account still exists, so
 	// removing an admin also revokes the switcher.
 	GetAdminUser *usecase.GetAdminUser
+	// Location decides where days start and how times are shown. Nil means UTC.
+	Location *time.Location
+	// GeoAttribution credits the GeoIP database when its license asks for it.
+	GeoAttribution template.HTML
+}
+
+func (d Deps) location() *time.Location {
+	if d.Location == nil {
+		return time.UTC
+	}
+	return d.Location
 }
 
 // isAdmin reports whether the request carries a session of a live admin account.
@@ -165,6 +177,13 @@ type projectOption struct {
 }
 
 type overviewView struct {
+	Tiles          []tile
+	TimeZone       string
+	GeoAttribution template.HTML
+	// Name and OptOutURL are empty when the project can't be looked up or
+	// has no domain.
+	Name             string
+	OptOutURL        string
 	RangeDays        int
 	ExcludeNamed     bool
 	IncludeBots      bool
@@ -185,8 +204,7 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 		excludeNamed := r.URL.Query().Get("exclude_named") == "true"
 		includeBots := r.URL.Query().Get("include_bots") == "true"
 
-		until := time.Now().UTC()
-		since := until.AddDate(0, 0, -rangeDays)
+		since, until := domain.LastDays(time.Now(), rangeDays, deps.location())
 
 		stats, err := deps.GetStats.Execute(r.Context(), usecase.GetStatsInput{
 			ProjectID:    projectID,
@@ -194,6 +212,7 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			Until:        until,
 			ExcludeNamed: excludeNamed,
 			IncludeBots:  includeBots,
+			TimeZone:     deps.location().String(),
 		})
 		if err != nil {
 			httperr.Internal(w, err)
@@ -214,6 +233,18 @@ func handleOverview(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			TimeseriesJSON:   string(timeseriesJSON),
 			Panels:           computePanelRows(r.Context(), deps, projectID, since, until),
 			CurrentProjectID: projectID,
+			Tiles:            overviewTiles(stats),
+			TimeZone:         deps.location().String(),
+			GeoAttribution:   deps.GeoAttribution,
+		}
+		if deps.GetProject != nil {
+			if project, err := deps.GetProject.Execute(r.Context(), projectID); err == nil {
+				view.Name = project.Name
+				first, _, _ := strings.Cut(project.Domain, ",")
+				if host := domain.NormalizeHost(first); host != "" {
+					view.OptOutURL = "https://" + host + "/?traccia=off"
+				}
+			}
 		}
 
 		templateName := "overview-page"
@@ -319,6 +350,8 @@ func computePanelRows(ctx context.Context, deps Deps, projectID string, since, u
 
 func parseRangeDays(r *http.Request) int {
 	switch r.URL.Query().Get("range") {
+	case "1":
+		return 1
 	case "30":
 		return 30
 	case "90":
@@ -357,8 +390,7 @@ func handleEventDrilldown(deps Deps, tmpl *template.Template) http.HandlerFunc {
 			return
 		}
 
-		until := time.Now().UTC()
-		since := until.AddDate(0, 0, -parseRangeDays(r))
+		since, until := domain.LastDays(time.Now(), parseRangeDays(r), deps.location())
 		samples, err := deps.GetSamples.Execute(r.Context(), usecase.GetEventSamplesInput{
 			ProjectID:    projectID,
 			Type:         eventType,
@@ -382,7 +414,7 @@ func handleEventDrilldown(deps Deps, tmpl *template.Template) http.HandlerFunc {
 				return
 			}
 			views = append(views, eventSampleView{
-				CreatedAt:    s.CreatedAt.Format("2006-01-02 15:04:05"),
+				CreatedAt:    s.CreatedAt.In(deps.location()).Format("2006-01-02 15:04:05"),
 				VisitorID:    s.VisitorID,
 				MetadataJSON: string(metadataJSON),
 			})

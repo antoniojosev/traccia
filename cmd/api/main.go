@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/antoniojosev/traccia/internal/adapters/admin"
 	"github.com/antoniojosev/traccia/internal/adapters/apikey"
+	"github.com/antoniojosev/traccia/internal/adapters/botnet"
 	"github.com/antoniojosev/traccia/internal/adapters/dashboard"
 	"github.com/antoniojosev/traccia/internal/adapters/geoip"
 	"github.com/antoniojosev/traccia/internal/adapters/httpapi"
@@ -33,7 +36,11 @@ import (
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("reading configuration", "error", err)
+		os.Exit(1)
+	}
 	if cfg.DatabaseURL == "" {
 		slog.Error("DATABASE_URL is required")
 		os.Exit(1)
@@ -42,8 +49,15 @@ func main() {
 		slog.Warn("ADMIN_TOKEN is not set, POST /api/v1/projects is unreachable")
 	}
 	if cfg.SessionSecret == "" {
-		cfg.SessionSecret = deriveSessionSecret(cfg.AdminToken)
-		slog.Warn("SESSION_SECRET is not set, deriving one from ADMIN_TOKEN — set your own for production")
+		if cfg.AdminToken != "" {
+			cfg.SessionSecret = deriveSessionSecret(cfg.AdminToken)
+			slog.Warn("SESSION_SECRET is not set, deriving one from ADMIN_TOKEN — set your own for production")
+		} else {
+			// Deriving from an empty token would give every such install the
+			// same, publicly known, secret.
+			cfg.SessionSecret = rand.Text()
+			slog.Warn("SESSION_SECRET and ADMIN_TOKEN are not set, using a random secret — logins won't survive a restart")
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -101,15 +115,24 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	// hook, and no usecase needs to know it exists.
 	events := plugins.NewEventRepositoryDecorator(rawEvents, pluginManager)
 
+	bots, err := botnet.New(cfg.BotNetworks)
+	if err != nil {
+		return nil, fmt.Errorf("BOT_NETWORKS: %w", err)
+	}
+
 	gate := usecase.NewProjectGate(projects)
 	auth := usecase.NewAuthenticateProject(projects, keyHasher)
 	getStats := usecase.NewGetStats(events)
+	trackEvent := usecase.NewTrackEvent(events, uaParser, geoResolver, gate)
+	trackEvent.Bots = bots
+	trackEvent.VisitorSecret = []byte(cfg.SessionSecret)
 
 	apiRouter := httpapi.NewRouter(httpapi.Deps{
 		AdminToken:      cfg.AdminToken,
 		Auth:            auth,
 		CreateProject:   usecase.NewCreateProject(projects, keyHasher),
-		TrackEvent:      usecase.NewTrackEvent(events, uaParser, geoResolver, gate),
+		TrackEvent:      trackEvent,
+		TimeZone:        cfg.TimeZone.String(),
 		IdentifyVisitor: usecase.NewIdentifyVisitor(visitors, gate),
 		GetStats:        getStats,
 		RateLimiter:     ratelimit.New(cfg.RateLimitPerMinute),
@@ -122,6 +145,10 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 	// the old /admin-only cookie would otherwise send both.
 	adminSessions := session.New(cfg.SessionSecret, "traccia_admin", "/")
 	getAdminUser := usecase.NewGetAdminUser(adminUsers)
+	var geoAttribution template.HTML
+	if credited, ok := geoResolver.(interface{ Attribution() string }); ok {
+		geoAttribution = template.HTML(credited.Attribution())
+	}
 	dashboardHandler := dashboard.NewHandler(dashboard.Deps{
 		Auth:                 auth,
 		GetStats:             getStats,
@@ -132,6 +159,8 @@ func newHandler(cfg config.Config, pool *pgxpool.Pool) (http.Handler, error) {
 		Panels:               dashboardPanels(pluginManager),
 		AdminSessions:        adminSessions,
 		GetAdminUser:         getAdminUser,
+		Location:             cfg.TimeZone,
+		GeoAttribution:       geoAttribution,
 		ListProjects:         usecase.NewListProjects(projects),
 		GetProject:           usecase.NewGetProject(projects),
 	})

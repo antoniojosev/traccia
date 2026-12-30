@@ -23,6 +23,13 @@ type GeoInfo struct {
 	City    string
 }
 
+// Campaign holds the utm_* tags of the link a visitor arrived through.
+type Campaign struct {
+	Source string
+	Medium string
+	Name   string
+}
+
 // Event is the single fact table Traccia records. A pageview, a custom
 // product event and an error report are all Events distinguished by Type.
 type Event struct {
@@ -33,6 +40,8 @@ type Event struct {
 	Name         string // required for custom/error, empty for pageview
 	Path         string
 	Referrer     string
+	ReferrerHost string // external host only; empty for the site itself
+	Campaign     Campaign
 	IPAnonymized string // last octet/segment zeroed before it ever reaches storage
 	Device       DeviceInfo
 	Geo          GeoInfo

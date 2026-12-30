@@ -16,5 +16,8 @@
     "self-hosted",
     "privacy",
     "tracking"
-  ]
+  ],
+  "scripts": {
+    "test": "node --test"
+  }
 }

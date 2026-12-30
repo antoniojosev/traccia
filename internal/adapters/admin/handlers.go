@@ -10,10 +10,10 @@ package admin
 import (
 	"context"
 	"errors"
-	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"html/template"
 	"net/http"
 
+	"github.com/antoniojosev/traccia/internal/adapters/httperr"
 	"github.com/antoniojosev/traccia/internal/adapters/ratelimit"
 	"github.com/antoniojosev/traccia/internal/adapters/session"
 	"github.com/antoniojosev/traccia/internal/usecase"

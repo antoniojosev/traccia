@@ -11,6 +11,8 @@ import (
 type EventRepository interface {
 	Save(ctx context.Context, event domain.Event) error
 	Stats(ctx context.Context, filter domain.StatsFilter) (domain.Stats, error)
+	// Totals is the headline part of Stats alone, for comparing windows.
+	Totals(ctx context.Context, filter domain.StatsFilter) (domain.Totals, error)
 	// RecentByName drills into a single custom/error event name — e.g. the
 	// dashboard's "calculator_used" panel showing the last N occurrences
 	// with their full metadata, which a grouped aggregate can't express.
@@ -49,6 +51,12 @@ type VisitorRepository interface {
 // touching any usecase.
 type UserAgentParser interface {
 	Parse(userAgent string) domain.DeviceInfo
+}
+
+// BotDetector recognizes automated traffic by its address, for bots whose
+// user agent looks like a person's browser.
+type BotDetector interface {
+	IsBot(ip string) bool
 }
 
 // GeoResolver turns an IP into coarse geo info. The default adapter is a

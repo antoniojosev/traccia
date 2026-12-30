@@ -54,7 +54,10 @@ func newInstance(t *testing.T, adjust func(*config.Config)) (*httptest.Server, *
 		t.Fatal(err)
 	}
 
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg.AdminToken, cfg.SessionSecret, cfg.PluginsDir = "admin-token", "secret", t.TempDir()
 	cfg.RateLimitPerMinute, cfg.LoginRateLimitPerMinute = 1000, 1000
 	if adjust != nil {
